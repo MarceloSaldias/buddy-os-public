@@ -74,3 +74,7 @@ The initial firmware provides a 4-tab dark AMOLED diagnostic dashboard to verify
 - `ota_1`: 6 MB
 - `storage`: ~3.5 MB SPIFFS/LittleFS data partition
 - `nvs` + `otadata` + `phy_init`
+
+## License
+
+[MIT](LICENSE). The glyphs in `main/ui/fonts/` come from third-party fonts (such as Montserrat) and keep their own licenses.
