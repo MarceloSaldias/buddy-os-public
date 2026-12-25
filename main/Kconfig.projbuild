@@ -1,0 +1,76 @@
+menu "BuddyOS Device Profile & Plugins"
+
+    config BUDDY_DEVICE_NAME
+        string "Device display name / hostname"
+        default "minivaldo"
+        help
+            Short name for this BuddyOS device (used as DHCP hostname, Hub title,
+            Tailscale node name, and OTA page header).
+
+    config BUDDY_AP_SSID
+        string "Wi-Fi QR setup SoftAP SSID"
+        default "BuddyOS-Setup"
+        help
+            SSID of the temporary open SoftAP created during phone QR Wi-Fi setup.
+
+    config BUDDY_OTA_DEFAULT_URL
+        string "Default Pull OTA manifest URL"
+        default "http://100.64.0.1:8787/manifest.json"
+        help
+            Default manifest.json URL for wireless Pull OTA when not overridden in NVS.
+
+    config BUDDY_OTA_REMOTE
+        bool "Remote-managed updates (nobody near the board can fix it)"
+        depends on BUDDY_PLUGIN_MESSAGES
+        default n
+        help
+            Installs the build announced by the relay by itself while on USB power and
+            unattended, and keeps a new build only after it reaches the relay: otherwise
+            the previous one comes back after some minutes.
+
+    config BUDDY_DESK_COMPANION
+        bool "Stay awake longer on USB power during the day"
+        default n
+        help
+            For a board that lives plugged in on a desk: from 07 to 23 h the avatar sleeps
+            after 10 minutes instead of 45 s, and dims to 30 % instead of 10 %. Nights,
+            battery and face down are unchanged.
+
+    config BUDDY_PLUGIN_TAILSCALE
+        bool "Enable Tailscale VPN plugin (MicroLink)"
+        default y
+        help
+            Connects the device to a Tailscale tailnet using MicroLink WireGuard.
+            Disable on standalone Wi-Fi-only devices to save internal SRAM and battery.
+
+    config BUDDY_PLUGIN_T3
+        bool "Enable Osvaldo & T3 Code plugin (Threads + Avisos)"
+        default y
+        depends on BUDDY_PLUGIN_TAILSCALE
+        help
+            Monitors Osvaldo host health, T3 Code threads, dictation, and buddy-notify
+            notifications over Tailscale.
+
+    config BUDDY_PLUGIN_TUTORIAL
+        bool "Enable guided tour plugin"
+        default n
+        help
+            Interactive tour over the avatar (gestures, messages, Wi-Fi, charging). Starts
+            from the Bento Hub ("Como usarme").
+
+    config BUDDY_PLUGIN_MESSAGES
+        bool "Enable Messaging & Media plugin (buddy-relay)"
+        default n
+        help
+            Receives text messages, photos, GIFs, and short videos over HTTPS/LAN
+            from the BuddyOS relay server.
+
+    config BUDDY_MSG_DEFAULT_URL
+        string "Default BuddyOS Relay base URL"
+        depends on BUDDY_PLUGIN_MESSAGES
+        default "https://buddy.example.com"
+        help
+            Base URL for buddy-relay (e.g., https://buddy.example.com on companion
+            or http://100.64.0.1:8788 via Tailscale on minivaldo).
+
+endmenu

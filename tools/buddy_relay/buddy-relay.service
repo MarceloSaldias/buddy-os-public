@@ -1,0 +1,16 @@
+[Unit]
+Description=BuddyOS Relay Server (Messaging, MJPEG Transcoder & Companion Pull OTA)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 %h/buddy-os/tools/buddy_relay/server.py --bind 127.0.0.1:8788 --bind 100.64.0.1:8788 --public-url https://buddy.example.com
+Restart=always
+RestartSec=2
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

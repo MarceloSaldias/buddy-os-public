@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-label="BuddyOS logo monochrome">
+  <title>BuddyOS</title>
+  <!-- Monochrome mark: eyes punched out via mask for true transparency on any background -->
+  <defs>
+    <mask id="buddyos-mono-cutout">
+      <rect width="128" height="128" fill="#ffffff"/>
+      <g transform="rotate(-7 58 68)">
+        <path d="M25 68.5 A11.5 11.5 0 0 1 36.5 57 H43.5 A11.5 11.5 0 0 1 55 68.5 V74.2 C55 76.3 52.4 77 50.5 75.3 A17.5 17.5 0 0 0 29.5 75.3 C27.6 77 25 76.3 25 74.2 Z" fill="#000000"/>
+        <path d="M61 68.5 A11.5 11.5 0 0 1 72.5 57 H79.5 A11.5 11.5 0 0 1 91 68.5 V74.2 C91 76.3 88.4 77 86.5 75.3 A17.5 17.5 0 0 0 65.5 75.3 C63.6 77 61 76.3 61 74.2 Z" fill="#000000"/>
+        <ellipse cx="30" cy="87.5" rx="4.6" ry="2.8" fill="#000000"/>
+        <ellipse cx="86" cy="87.5" rx="4.6" ry="2.8" fill="#000000"/>
+      </g>
+    </mask>
+  </defs>
+  <rect x="9" y="19" width="98" height="98" rx="23" fill="currentColor" mask="url(#buddyos-mono-cutout)"/>
+  <line x1="99" y1="15" x2="105" y2="5" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>
+  <line x1="109" y1="22" x2="120" y2="14" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>
+  <line x1="113" y1="34" x2="123" y2="31" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>
+</svg>

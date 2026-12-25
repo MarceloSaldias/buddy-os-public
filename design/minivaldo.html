@@ -1,0 +1,64 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Minivaldo · Estudio de interfaz</title>
+<style>
+:root{color-scheme:dark;font-family:var(--font-sans,system-ui);color:var(--foreground,#eae7df)}body{margin:8px}body:where(:not(*)){}html:has(body){color-scheme:dark}p{line-height:1.45}header p{margin:4px 0 12px}nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:20px}button{font:inherit;color:inherit;border:1px solid var(--border,#555);background:var(--secondary,#232323);border-radius:30px;padding:8px 14px;cursor:pointer}button[aria-pressed=true]{background:#e9e5dc;color:#151513}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:24px 20px}article{min-width:0}canvas{width:100%;height:auto;display:block;border-radius:15%;background:#000;outline:1px solid #454542}h2{font-size:1.12rem;margin:12px 0 2px}article p{font-size:.89rem;margin:3px 0;color:var(--muted-foreground,#bdbab3)}footer{margin-top:22px;border-top:1px solid #555;font-size:.9rem}button:focus-visible{outline:3px solid #79c9ff}
+</style><header><p>Compara las ocho interfaces en el mismo momento. Cambia de escena para ver cómo responde cada una.</p><nav aria-label="Escena"></nav></header><main></main><footer><p>Maquetas de 480 × 480 con datos simulados. En reposo se propone atenuar la hora y después apagar el panel. La actividad de Wi-Fi y Tailscale se gestiona aparte. La autonomía requiere medición en el dispositivo.</p></footer>
+<script>
+const concepts=[
+['Cordillera','#e6a875','La hora se lee sobre un perfil andino. Las cumbres representan saltos de red y el relieve queda fijo entre cambios de estado.'],
+['Bicho','#aee789','Un compañero de ojos grandes. Su expresión cambia al perder enlace y el texto indica qué pasó. Tres poses estáticas bastan.'],
+['Radio Club','#ffae43','Un dial de sintonía convierte cada servicio en una estación. La aguja se mueve al cambiar de selección.'],
+['Imprenta','#f0d8ad','Una portada de bolsillo. Serif grande, filetes finos y una sola noticia por pantalla. Un toque abre el detalle.'],
+['Fósforo','#85dec2','Una consola de bolsillo con columnas fijas. Cada servicio ocupa una línea y se actualiza cuando cambia su estado.'],
+['Órbita','#9ab4ff','Los nodos forman una carta celeste. El enlace activo se dibuja con línea continua y el caído queda abierto.'],
+['Bloques','#fa876e','Un lanzador geométrico para usar con el pulgar. Cada función conserva su forma y una etiqueta legible.'],
+['Talón','#e9cc6e','Un billete de viaje para cada tarea. El origen y el destino cuentan el recorrido hasta osvaldo. Un corte punteado separa la acción.']
+];
+const scenes=['Inicio','Red','Sin Wi-Fi','Reposo'];let scene=0;
+const white='#eeeae2',grey='#a4a8a6';
+const cards=concepts.map(([name,color,desc])=>{let el=document.createElement('article');el.innerHTML='<canvas width="480" height="480" role="img"></canvas><h2></h2><p></p>';el.querySelector('h2').textContent=name;el.querySelector('p').textContent=desc;document.querySelector('main').append(el);return el.firstChild});
+function draw(canvas,i){
+const ctx=canvas.getContext('2d'),a=concepts[i][1],home=scene===0,off=scene===2,ink=off?'#ff987f':a;
+ctx.fillStyle='#000';ctx.fillRect(0,0,480,480);ctx.lineCap='round';ctx.lineJoin='round';
+const txt=(s,x,y,size,c=white,font='system-ui',weight=500)=>{ctx.fillStyle=c;ctx.font=weight+' '+size+'px '+font;ctx.fillText(s,x,y)};
+const line=(pts,c=a,w=2)=>{ctx.beginPath();pts.forEach(([x,y],n)=>n?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.lineWidth=w;ctx.strokeStyle=c;ctx.stroke()};
+const box=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
+const dot=(x,y,r,c,fill=true)=>{ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.strokeStyle=ctx.fillStyle=c;ctx.lineWidth=3;fill?ctx.fill():ctx.stroke()};
+const mono='monospace',serif='Georgia,serif',status=off?'Sin Wi-Fi':'Red en línea',action=off?'Buscar redes':'Ver conexión',cap=(s,x=44,y=63)=>txt(s,x,y,21,a,mono);
+canvas.setAttribute('aria-label',concepts[i][0]+', '+scenes[scene]+', '+(home||scene===3?'07:42':status));
+if(scene===3){txt('07:42',i%2?58:146,i%3===0?292:230,54,'#726e69',i===3?serif:mono);return}
+if(i===0){
+cap('MINIVALDO   /   ANDES');txt(home?'07:42':off?'Sin señal':'Conectado',40,160,home?98:64,white,serif);
+for(let j=0;j<9;j++){let pts=[];for(let x=0;x<=480;x+=5){let ridge=Math.min(Math.abs(x-135)*.7+43,Math.abs(x-320)*.52+7);pts.push([x,194+j*10+ridge+Math.sin(x/24+j*.3)*6])}line(pts,j===0?ink:'#624c39',j===0?3:1)}
+txt(home?'Miércoles 02':off?'Wi-Fi desconectado':'Wi-Fi   →   Tailscale',44,380,26);txt(home?status:off?action:'Destino   ·   osvaldo',44,419,22,ink)
+}else if(i===1){
+cap('minivaldo');txt('68%',366,63,20,grey,mono);let top=107;
+const pixels=['00111111111100','01111111111110','11100011000111','11100011000111','11111111111111',off?'11111000011111':'11101111110111',off?'11110111101111':'11110000001111','01111111111110','00110000001100'];
+pixels.forEach((r,y)=>[...r].forEach((v,x)=>{if(v==='1')box(107+x*19,top+y*15,19,15,ink)}));
+txt(home?'07:42':off?'¿Hay red?':'Estoy en línea',49,340,home?79:51);txt(home?'Buen día. Ya estoy en línea.':off?'Buscar redes cercanas':'Puedo ver a osvaldo.',50,399,25,a)
+}else if(i===2){
+cap('MV   /   RECEIVER');txt(home?'07.42':off?'SIN SEÑAL':'TAILSCALE',41,165,home?96:58,a,mono,700);
+for(let k=0;k<49;k++){let t=Math.PI*(1.11+.78*k/48);let radial=r=>[240+r*Math.cos(t),515+r*Math.sin(t)];line([radial(239),radial(k%6?225:205)],k%6?'#79582b':a,2)}
+line([[240,432],[off?135:302,290]],ink,5);dot(240,432,8,a);txt(home?'RED EN LÍNEA':off?'BUSCAR REDES':'OSVALDO  ·  EN LÍNEA',44,218,23,white,mono)
+}else if(i===3){
+txt('El Minivaldo',46,96,64,a,serif);line([[44,118],[436,118]],a,3);cap('MIÉRCOLES   ·   02 DIC',44,155);
+txt(home?'07:42':off?'Sin enlace':'En línea',39,283,home?126:83,white,serif);line([[44,323],[436,323]],a);
+txt(home?'El parte de la mañana':off?'La red está fuera de alcance.':'osvaldo responde.',44,371,30,white,serif);txt(home?'Wi-Fi y Tailscale en línea':off?action:'Wi-Fi y Tailscale activos',45,414,22,a)
+}else if(i===4){
+cap('mv / tty0');line([[44,88],[436,88]],a);txt(home?'07:42':'net.stat',39,177,77,a,mono);
+['wifi      '+(off?'sin enlace':'conectado'),'tailscale '+(off?'en espera':'en línea'),'osvaldo   '+(off?'pendiente':'accesible')].forEach((v,k)=>txt(v,43,243+42*k,25,white,mono));
+txt(off?'> buscar redes':'> '+(home?'abrir red':'ver detalle'),43,411,26,a,mono)
+}else if(i===5){
+const nodes=[[84,193],[228,115],[351,217]];line(off?nodes.slice(1):nodes,off?'#3e424a':a);nodes.forEach(([x,y],k)=>{dot(x,y,11,k===0?ink:a,!off);txt(['Wi-Fi','Tailnet','osvaldo'][k],x-23,y+38,20,grey)});
+[[95,92],[158,221],[312,75],[407,157],[266,236],[64,266]].forEach(([x,y])=>dot(x,y,2,a));txt(home?'07:42':off?'Sin Wi-Fi':'En órbita',40,367,home?94:70);txt(home?'Minivaldo   ·   68%':off?action:'Ruta a osvaldo activa',44,418,24,ink)
+}else if(i===6){
+txt(home?'07:42':off?'Sin Wi-Fi':'Conexión',39,126,home?93:68,white,'system-ui',700);
+[[44,164,'Wi-Fi'],[250,164,'Tailnet'],[44,303,'Equipo'],[250,303,'Ajustes']].forEach(([x,y,label],k)=>{box(x,y,185,119,'#181715');if(k===0)dot(x+37,y+35,17,ink);if(k===1){dot(x+31,y+35,12,'#95b2ec',false);dot(x+47,y+35,12,'#95b2ec',false)}if(k===2)box(x+20,y+19,32,32,'#ddbd74');if(k===3)line([[x+20,y+48],[x+36,y+19],[x+52,y+48],[x+20,y+48]],'#a6c7ae',3);txt(home?label:[off?'Buscar red':'Wi-Fi activo',off?'En espera':'VPN activa','osvaldo','Ajustes'][k],x+17,y+94,24)})
+}else{
+cap('MINIVALDO   /   PASAJE');line([[44,88],[434,88]],a);
+txt(home?'07:42':off?'Pausa':'En ruta',39,192,home?113:87,a,serif,700);
+txt('ORIGEN',46,238,19,grey,mono);txt('DESTINO',281,238,19,grey,mono);txt('minivaldo',44,280,30);txt('→',219,280,30,a);txt('osvaldo',280,280,30);
+ctx.setLineDash([5,9]);line([[0,321],[480,321]],a);ctx.setLineDash([]);txt(home?'Pase de red activo':off?action:'Tailscale conectado',44,381,30);txt(off?'WIFI   /   SIN ENLACE':'WIFI   /   CONECTADO',45,418,19,ink,mono)
+}}
+function select(n){scene=n;document.querySelectorAll('nav button').forEach((b,k)=>b.setAttribute('aria-pressed',String(k===n)));cards.forEach(draw)}
+scenes.forEach((s,n)=>{const b=document.createElement('button');b.textContent=s;b.onclick=()=>select(n);document.querySelector('nav').append(b)});select(0)
+</script></html>

@@ -1,0 +1,1666 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/u/__WEB_TOKEN__/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+<title>BuddyOS · Mensajes</title>
+<style>
+  :root {
+    --bg: #000000;
+    --surface: #141311;
+    --surface-hi: #211F1B;
+    --border: #2E2B25;
+    --text: #F4F0E6;
+    --soft: #D8D0BF;
+    --muted: #8E897F;
+    --dim: #585650;
+    --ok: #98C7B3;
+    --warn: #E09668;
+    --err: #E88574;
+    --heart: #F28B9C;
+  }
+  [hidden] { display: none !important; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    min-height: 100dvh;
+  }
+  body {
+    padding: max(14px, env(safe-area-inset-top)) 14px max(28px, env(safe-area-inset-bottom));
+    display: flex;
+    justify-content: center;
+  }
+  .app {
+    width: 100%;
+    max-width: 440px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 2px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand img {
+    width: 40px;
+    height: 40px;
+    display: block;
+  }
+  .brand-title {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+  }
+  .brand-sub {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .pill-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--ok);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 11px;
+    white-space: nowrap;
+  }
+  .pill-status .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ok);
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    padding: 16px;
+  }
+  .preview-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .preview-caption-top {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  /* Hardware-faithful 480x480 AMOLED bezel (R=72/480 = 15%) */
+  .bezel {
+    width: min(264px, 72vw);
+    aspect-ratio: 1 / 1;
+    border-radius: 17%;
+    background: linear-gradient(145deg, #2b2722, #11100e 58%, #221f1a);
+    padding: 10px;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.72), inset 0 1px 1px rgba(255, 255, 255, 0.08);
+    position: relative;
+  }
+  .screen {
+    width: 100%;
+    height: 100%;
+    border-radius: 15%;
+    background: #000;
+    border: 1px solid #26231e;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 15px 12px;
+    position: relative;
+  }
+  .scr-top {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    color: var(--warn);
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    z-index: 2;
+  }
+  .scr-stage {
+    flex: 1;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 0;
+  }
+  .scr-media {
+    width: 132px;
+    height: 132px;
+    border-radius: 18px;
+    overflow: hidden;
+    background: #141311;
+    border: 1px solid #2E2B25;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .scr-media.active { display: flex; }
+  .scr-media img, .scr-media video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .scr-text {
+    text-align: center;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.3;
+    max-width: 92%;
+    word-break: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .scr-text.media-on {
+    font-size: 11px;
+    -webkit-line-clamp: 2;
+    color: var(--soft);
+  }
+  .scr-text.placeholder {
+    color: var(--dim);
+    font-size: 12px;
+  }
+  .composer {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 14px;
+  }
+  textarea {
+    width: 100%;
+    min-height: 82px;
+    resize: none;
+    background: var(--surface-hi);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 13px 14px;
+    font: inherit;
+    font-size: 15px;
+    line-height: 1.4;
+    outline: none;
+  }
+  textarea:focus { border-color: var(--warn); }
+  textarea::placeholder { color: var(--muted); }
+  .meta-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--muted);
+    padding: 0 4px;
+  }
+  .media-bar {
+    display: flex;
+    gap: 8px;
+  }
+  .btn-ghost {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    background: var(--surface-hi);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 12px 14px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-ghost:active { background: var(--border); }
+  .btn-clear {
+    flex: 0 0 auto;
+    padding: 12px 14px;
+    color: var(--err);
+    display: none;
+  }
+  .btn-clear.visible { display: inline-flex; }
+  .trim-box {
+    display: none;
+    background: #100F0D;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 11px 13px;
+    gap: 8px;
+    flex-direction: column;
+    font-size: 12px;
+    color: var(--soft);
+  }
+  .trim-box.visible { display: flex; }
+  .panel-title { font-weight: 600; color: var(--text); font-size: 13px; }
+  .yt-row { display: flex; gap: 8px; }
+  .yt-row input {
+    flex: 1;
+    min-width: 0;
+    background: var(--surface-hi);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 11px 12px;
+    font: inherit;
+    font-size: 16px; /* below 16px iOS zooms the page */
+    outline: none;
+  }
+  .yt-row input:focus { border-color: var(--warn); }
+  .btn-small { flex: 0 0 auto; padding: 10px 13px; border-radius: 12px; font-size: 13px; }
+  .btn-ghost:disabled { opacity: 0.45; cursor: default; }
+  .btn-wide { width: 100%; }
+  #ytFound { display: none; flex-direction: column; gap: 10px; }
+  #ytFound.visible { display: flex; }
+  .yt-player { width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #000; }
+  .yt-player iframe, .yt-player video { width: 100%; height: 100%; border: 0; display: block; }
+  .yt-player { position: relative; }
+  .yt-side { position: absolute; top: 0; bottom: 0; width: 21.9%; background: rgba(0, 0, 0, 0.62); pointer-events: none; }
+  .yt-side.l { left: 0; }
+  .yt-side.r { right: 0; }
+  .yt-still { position: absolute; inset: 0; background-color: #000; background-repeat: no-repeat; pointer-events: none; }
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .chips:empty { display: none; }
+  .chips span { color: var(--muted); }
+  .chip {
+    background: var(--surface-hi);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 9px 13px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .tl { display: flex; flex-direction: column; gap: 8px; user-select: none; -webkit-user-select: none; }
+  .tl-head { display: flex; justify-content: space-between; align-items: baseline; font-variant-numeric: tabular-nums; }
+  .tl-head strong { color: var(--text); font-size: 15px; }
+  .tl-strip { position: relative; border-radius: 10px; background: var(--surface-hi); touch-action: pan-y; cursor: pointer; }
+  .tl-all { height: 44px; }
+  .tl-zoom { height: 60px; margin: 0 14px; border-radius: 0; }
+  .tl-frames { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+  .tl-frames div { position: absolute; top: 0; bottom: 0; background-repeat: no-repeat; }
+  .tl-heat { position: absolute; left: 0; bottom: 0; width: 100%; height: 22px; pointer-events: none; }
+  .tl-mark {
+    position: absolute; top: -3px; bottom: -3px; min-width: 8px;
+    border: 2px solid var(--warn); border-radius: 5px; background: rgba(224, 150, 104, 0.3); pointer-events: none;
+  }
+  .tl-shade { position: absolute; top: 0; bottom: 0; background: rgba(0, 0, 0, 0.62); pointer-events: none; }
+  .tl-win {
+    position: absolute; top: -2px; bottom: -2px; cursor: grab;
+    border-top: 3px solid var(--warn); border-bottom: 3px solid var(--warn);
+  }
+  .tl-h {
+    position: absolute; top: -3px; bottom: -3px; width: 14px; background: var(--warn); cursor: ew-resize;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .tl-h::before { content: ""; width: 2px; height: 20px; border-radius: 1px; background: #000; }
+  .tl-h::after { content: ""; position: absolute; top: -8px; bottom: -8px; width: 34px; }
+  .tl-h.l { right: 100%; border-radius: 7px 0 0 7px; }
+  .tl-h.l::after { right: 0; }
+  .tl-h.r { left: 100%; border-radius: 0 7px 7px 0; }
+  .tl-h.r::after { left: 0; }
+  .tl-h:focus-visible, .tl-win:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .tl-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); pointer-events: none; }
+  .tl-hint { color: var(--muted); }
+  .check { display: none; align-items: center; gap: 10px; font-size: 14px; color: var(--soft); padding: 2px 4px; cursor: pointer; }
+  .check.visible { display: flex; }
+  .check input { width: 20px; height: 20px; accent-color: var(--warn); margin: 0; }
+  .btn-sound {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.65);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 11px;
+    cursor: pointer;
+  }
+  .progress { height: 6px; border-radius: 3px; background: var(--surface-hi); overflow: hidden; display: none; }
+  .progress.visible { display: block; }
+  .progress div { height: 100%; width: 0; background: var(--warn); transition: width 0.15s linear; }
+  .progress.busy div { width: 100% !important; animation: pulse 1s ease-in-out infinite alternate; }
+  @keyframes pulse { from { opacity: 0.35; } to { opacity: 1; } }
+  .cam {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    background: #000;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  }
+  .cam.visible { display: flex; }
+  .cam-top { width: 100%; max-width: 440px; display: flex; justify-content: space-between; align-items: center; }
+  .cam-view {
+    width: min(100%, 440px, 58dvh);
+    aspect-ratio: 1 / 1;
+    border-radius: 14%;
+    overflow: hidden;
+    border: 2px solid var(--soft);
+    background: var(--surface);
+    position: relative;
+  }
+  .cam-view.rec { border-color: var(--err); }
+  .cam-view video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cam-view.front video { transform: scaleX(-1); }
+  .cam-help {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 28px;
+    text-align: center;
+    font-size: 14px;
+    color: var(--soft);
+    background: var(--surface);
+  }
+  .cam-help.visible { display: flex; }
+  .cam-help .btn-ghost { flex: 0 0 auto; width: 100%; }
+  .cam-hint { font-size: 13px; color: var(--muted); text-align: center; min-height: 18px; margin-top: 12px; }
+  .cam-modes { display: flex; gap: 8px; }
+  .cam-modes .btn-ghost[aria-pressed=true] { background: var(--text); color: #000; }
+  .cam-bottom { width: 100%; max-width: 440px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .shutter {
+    width: 78px;
+    height: 78px;
+    border-radius: 50%;
+    border: 5px solid var(--text);
+    background: transparent;
+    padding: 5px;
+    cursor: pointer;
+  }
+  .shutter span { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--text); transition: all 0.15s ease; }
+  .shutter.video span { background: var(--err); }
+  .shutter.rec span { border-radius: 10px; transform: scale(0.5); }
+  .shutter:disabled { opacity: 0.35; }
+  .btn-send {
+    width: 100%;
+    border: 0;
+    border-radius: 18px;
+    background: var(--text);
+    color: #000;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    padding: 15px 18px;
+    cursor: pointer;
+    transition: transform 0.08s ease, opacity 0.15s ease;
+  }
+  .btn-send:active { transform: scale(0.985); }
+  .btn-send:disabled { opacity: 0.45; cursor: default; }
+  .toast {
+    min-height: 18px;
+    font-size: 13px;
+    text-align: center;
+    color: var(--ok);
+  }
+  .toast.err { color: var(--err); }
+  .section-title {
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding: 0 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .history {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .msg-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 13px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .msg-item.outgoing {
+    border-color: #3a3127;
+  }
+  .msg-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .msg-who {
+    font-weight: 700;
+    color: var(--warn);
+  }
+  .msg-item.incoming .msg-who { color: var(--ok); }
+  .msg-time { color: var(--muted); }
+  .msg-media {
+    position: relative;
+    width: 100%;
+    max-width: 220px;
+    aspect-ratio: 1 / 1;
+    border-radius: 16px;
+    overflow: hidden;
+    background: #000;
+    border: 1px solid var(--border);
+  }
+  .msg-media img, .msg-media video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .msg-text {
+    font-size: 15px;
+    line-height: 1.4;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .msg-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .empty {
+    text-align: center;
+    color: var(--muted);
+    font-size: 14px;
+    padding: 24px 12px;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <img src="/assets/icon.svg" alt="BuddyOS">
+      <div>
+        <div class="brand-title" id="hdrTitle">BuddyOS</div>
+        <div class="brand-sub" id="hdrSub">Cargando...</div>
+      </div>
+    </div>
+    <div class="pill-status"><span class="dot"></span><span id="hdrLive">En línea</span></div>
+  </header>
+
+  <section class="card">
+    <div class="preview-wrap">
+      <div class="preview-caption-top" id="prevLabel">Vista en pantalla 480×480</div>
+      <div class="bezel">
+        <div class="screen">
+          <div class="scr-top" id="scrFrom">De: ...</div>
+          <div class="scr-stage">
+            <div class="scr-media" id="scrMedia">
+              <img id="scrImg" alt="" style="display:none">
+              <video id="scrVid" muted playsinline loop autoplay style="display:none"></video>
+            </div>
+            <div class="scr-text placeholder" id="scrText">Escribe algo bonito o elige una foto, GIF o video</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer">
+      <textarea id="txtMsg" maxlength="240" placeholder="Escribe un mensaje con tildes y ñ..."></textarea>
+      <div class="meta-row">
+        <span id="mediaMeta">Sin archivo adjunto</span>
+        <span id="charCount">0 / 240</span>
+      </div>
+
+      <div class="media-bar">
+        <input type="file" id="fileInput" accept="image/*,video/*,.gif" hidden>
+        <input type="file" id="nativePhoto" accept="image/*" capture="environment" hidden>
+        <input type="file" id="nativeVideo" accept="video/*" capture="environment" hidden>
+        <button type="button" class="btn-ghost" id="btnCam">📷 Cámara</button>
+        <button type="button" class="btn-ghost" id="btnPick">🖼 Archivo</button>
+        <button type="button" class="btn-ghost" id="btnYt">▶ YouTube</button>
+      </div>
+      <button type="button" class="btn-ghost btn-clear" id="btnClear">✕ Quitar adjunto</button>
+
+      <div class="trim-box" id="ytBox">
+        <div class="panel-title">Un momento de un video de YouTube</div>
+        <div class="yt-row">
+          <input type="url" id="ytUrl" inputmode="url" autocomplete="off" placeholder="Link de YouTube" aria-label="Link de YouTube">
+          <button type="button" class="btn-ghost btn-small" id="ytFind">Pegar</button>
+        </div>
+        <div id="ytFound">
+          <div class="panel-title" id="ytTitle"></div>
+          <div class="yt-player">
+            <div id="ytPlayer" style="height:100%"></div>
+            <div class="yt-still" id="ytStill" hidden></div>
+            <div class="yt-side l"></div><div class="yt-side r"></div>
+          </div>
+          <div class="chips" id="ytPeaks"></div>
+          <div class="tl" id="ytTrim"></div>
+          <label class="check visible"><input type="checkbox" id="ytSound" checked> Con sonido</label>
+          <button type="button" class="btn-ghost btn-wide" id="ytMake">Usar este momento</button>
+        </div>
+      </div>
+
+      <div class="trim-box" id="trimBox">
+        <div class="tl" id="fileTrim"></div>
+      </div>
+
+      <label class="check" id="soundRow"><input type="checkbox" id="soundOn" checked> Con sonido (suena una vez al abrir el mensaje)</label>
+
+      <div class="progress" id="progress"><div id="progressBar"></div></div>
+      <button type="button" class="btn-send" id="btnSend">Enviar</button>
+      <div class="toast" id="toast" role="status"></div>
+    </div>
+  </section>
+
+  <div class="section-title">
+    <span>Mensajes recientes</span>
+    <span id="histCount"></span>
+  </div>
+  <section class="history" id="history"></section>
+</div>
+
+<div class="cam" id="cam" role="dialog" aria-modal="true" aria-label="Cámara">
+  <div class="cam-top">
+    <button type="button" class="btn-ghost btn-small" id="camClose">✕ Cerrar</button>
+    <button type="button" class="btn-ghost btn-small" id="camFlip">⟲ Girar</button>
+  </div>
+  <div>
+    <div class="cam-view" id="camView">
+      <video id="camVid" muted playsinline autoplay></video>
+      <div class="cam-help" id="camHelp">
+        <span id="camHelpText"></span>
+        <button type="button" class="btn-ghost" id="camNativePhoto">Tomar foto con el teléfono</button>
+        <button type="button" class="btn-ghost" id="camNativeVideo">Grabar video con el teléfono</button>
+      </div>
+    </div>
+    <div class="cam-hint" id="camHint"></div>
+  </div>
+  <div class="cam-bottom">
+    <div class="cam-modes">
+      <button type="button" class="btn-ghost btn-small" id="camPhoto" aria-pressed="true">Foto</button>
+      <button type="button" class="btn-ghost btn-small" id="camVideo" aria-pressed="false">Video</button>
+    </div>
+    <button type="button" class="shutter" id="shutter" aria-label="Capturar"><span></span></button>
+  </div>
+</div>
+
+<script>
+const BOOT = __BUDDY_BOOT_JSON__;
+const els = {
+  hdrTitle: document.getElementById("hdrTitle"),
+  hdrSub: document.getElementById("hdrSub"),
+  hdrLive: document.getElementById("hdrLive"),
+  prevLabel: document.getElementById("prevLabel"),
+  scrFrom: document.getElementById("scrFrom"),
+  scrMedia: document.getElementById("scrMedia"),
+  scrImg: document.getElementById("scrImg"),
+  scrVid: document.getElementById("scrVid"),
+  scrText: document.getElementById("scrText"),
+  txtMsg: document.getElementById("txtMsg"),
+  charCount: document.getElementById("charCount"),
+  mediaMeta: document.getElementById("mediaMeta"),
+  fileInput: document.getElementById("fileInput"),
+  btnPick: document.getElementById("btnPick"),
+  btnClear: document.getElementById("btnClear"),
+  trimBox: document.getElementById("trimBox"),
+  btnSend: document.getElementById("btnSend"),
+  toast: document.getElementById("toast"),
+  history: document.getElementById("history"),
+  histCount: document.getElementById("histCount"),
+};
+for (const id of ["btnCam", "btnYt", "nativePhoto", "nativeVideo", "ytBox", "ytUrl", "ytFind", "ytFound", "ytTitle",
+  "ytPlayer", "ytStill", "ytPeaks", "ytTrim", "fileTrim", "ytMake", "progress", "progressBar", "cam",
+  "camClose", "camFlip", "camView", "camVid", "camHelp", "camHelpText", "camNativePhoto", "camNativeVideo", "camHint",
+  "camPhoto", "camVideo", "shutter", "ytSound", "soundRow", "soundOn"]) {
+  els[id] = document.getElementById(id);
+}
+const MAX_UPLOAD_MB = 95;
+const MAX_CLIP_S = 5;
+
+els.hdrTitle.textContent = `Hola, ${BOOT.from_name}`;
+els.hdrSub.textContent = `Enviando a ${BOOT.to_name}`;
+els.prevLabel.textContent = `Vista previa en ${BOOT.to_name} (480×480)`;
+els.scrFrom.textContent = `De: ${BOOT.from_name}`;
+els.btnSend.textContent = `Enviar a ${BOOT.to_name}`;
+
+let selectedFile = null;   // local file or camera capture, compressed by the server on send
+let draft = null;          // clip already compressed by the server (YouTube)
+let objectUrl = null;
+let videoDuration = 0;
+let currentSig = "";
+
+function setToast(msg, isErr = false) {
+  els.toast.textContent = msg;
+  els.toast.className = isErr ? "toast err" : "toast";
+}
+
+function updatePreviewText() {
+  const val = els.txtMsg.value.trim();
+  els.charCount.textContent = `${els.txtMsg.value.length} / 240`;
+  if (val) {
+    els.scrText.textContent = val;
+    els.scrText.classList.remove("placeholder");
+  } else if (selectedFile || draft) {
+    els.scrText.textContent = "";
+    els.scrText.classList.remove("placeholder");
+  } else {
+    els.scrText.textContent = "Escribe algo bonito o elige una foto, GIF o video";
+    els.scrText.classList.add("placeholder");
+  }
+  els.scrText.classList.toggle("media-on", Boolean(selectedFile || draft));
+}
+
+function clearMedia() {
+  if (draft) postJson("/api/web/draft/discard", { draft_id: draft.draft_id }).catch(() => {});
+  draft = null;
+  selectedFile = null;
+  videoDuration = 0;
+  if (objectUrl) {
+    URL.revokeObjectURL(objectUrl);
+    objectUrl = null;
+  }
+  els.fileInput.value = "";
+  els.scrImg.style.display = "none";
+  els.scrImg.removeAttribute("src");
+  els.scrVid.pause();
+  els.scrVid.muted = true;
+  els.scrVid.style.display = "none";
+  els.scrVid.onloadedmetadata = null;
+  els.scrVid.removeAttribute("src");
+  els.scrVid.load();
+  els.scrMedia.classList.remove("active");
+  els.btnClear.classList.remove("visible");
+  els.trimBox.classList.remove("visible");
+  fileTrim.stop();
+  els.soundRow.classList.remove("visible");
+  els.mediaMeta.textContent = "Sin archivo adjunto";
+  updatePreviewText();
+}
+
+els.btnPick.addEventListener("click", () => els.fileInput.click());
+els.btnClear.addEventListener("click", clearMedia);
+els.txtMsg.addEventListener("input", updatePreviewText);
+for (const input of [els.fileInput, els.nativePhoto, els.nativeVideo]) {
+  input.addEventListener("change", () => {
+    const f = input.files && input.files[0];
+    input.value = "";
+    if (!f) return;
+    closeCamera();
+    attachFile(f);
+  });
+}
+
+function fmtSize(bytes) {
+  const kb = Math.round(bytes / 1024);
+  return kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
+}
+
+function showMedia(url, isVideo) {
+  els.scrMedia.classList.add("active");
+  els.btnClear.classList.add("visible");
+  const el = isVideo ? els.scrVid : els.scrImg;
+  el.src = url;
+  el.style.display = "block";
+  if (isVideo) els.scrVid.play().catch(() => {});
+}
+
+function attachFile(f) {
+  if (f.size > MAX_UPLOAD_MB * 1024 * 1024) {
+    setToast(`Ese archivo pesa ${fmtSize(f.size)}; el máximo es ${MAX_UPLOAD_MB} MB`, true);
+    return;
+  }
+  clearMedia();
+  setToast("");
+  els.ytBox.classList.remove("visible");
+  if (ytPlayer) ytPlayer.pauseVideo();
+  selectedFile = f;
+  objectUrl = URL.createObjectURL(f);
+  els.mediaMeta.textContent = `${f.name} (${fmtSize(f.size)})`;
+  const isVideo = f.type.startsWith("video/");
+  els.soundRow.classList.toggle("visible", isVideo);
+  if (isVideo) {
+    els.scrVid.onloadedmetadata = () => {
+      videoDuration = isFinite(els.scrVid.duration) ? els.scrVid.duration : 0;
+      if (videoDuration > MAX_CLIP_S + 0.3) {
+        els.trimBox.classList.add("visible");
+        startFileTrim(f, videoDuration);
+      }
+    };
+  }
+  showMedia(objectUrl, isVideo);
+  updatePreviewText();
+}
+
+// ---- Requests ----
+async function postJson(url, obj) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "X-Web-Token": BOOT.token, "Content-Type": "application/json" },
+    body: JSON.stringify(obj),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  return data;
+}
+
+function uploadDraft(blob, params, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();   // fetch() has no upload progress
+    xhr.open("POST", `/api/web/draft?${new URLSearchParams(params)}`);
+    xhr.setRequestHeader("X-Web-Token", BOOT.token);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.responseType = "json";
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.upload.onload = () => onProgress(1);
+    xhr.onerror = () => reject(new Error("Se cortó la conexión; intenta de nuevo"));
+    xhr.onload = () => {
+      const data = xhr.response || {};
+      if (xhr.status === 200) resolve(data);
+      else reject(new Error(data.error || `Error ${xhr.status}`));
+    };
+    xhr.send(blob);
+  });
+}
+
+// Big photos are reduced on the phone; this also turns iPhone HEIC into JPEG.
+async function shrinkPhoto(file) {
+  if (!/^image\/(jpeg|png|heic|heif)$/.test(file.type)) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1080 / Math.min(bmp.width, bmp.height));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(bmp.width * k);
+    cv.height = Math.round(bmp.height * k);
+    const ctx = cv.getContext("2d");
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+    bmp.close();
+    const out = await new Promise((res) => cv.toBlob(res, "image/jpeg", 0.9));
+    return out ? new File([out], "foto.jpg", { type: "image/jpeg" }) : file;
+  } catch {
+    return file;
+  }
+}
+
+function setProgress(frac) {   // null hides it, "busy" pulses, 0..1 fills
+  els.progress.classList.toggle("visible", frac !== null);
+  els.progress.classList.toggle("busy", frac === "busy");
+  if (typeof frac === "number") els.progressBar.style.width = `${Math.round(frac * 100)}%`;
+}
+
+function setBusy(on) {
+  for (const b of [els.btnSend, els.btnCam, els.btnPick, els.btnYt, els.btnClear, els.ytFind, els.ytMake]) b.disabled = on;
+}
+
+// ---- Trimmer: a strip with the whole video to find the moment, and a magnified one with handles to adjust it ----
+const MIN_CLIP_S = 1.5;
+const fmtClock = (s) => `${Math.floor(s / 60)}:${(Math.floor(s * 10) / 10 % 60).toFixed(1).padStart(4, "0")}`;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// onChange(start, dur, t, dragging): t is the instant under the finger.
+function makeTrimmer(root, onChange) {
+  const div = (cls, parent) => { const d = document.createElement("div"); d.className = cls; parent.append(d); return d; };
+  const head = div("tl-head", root);
+  const range = document.createElement("strong");
+  const len = document.createElement("span");
+  head.append(range, len);
+  const all = div("tl-strip tl-all", root);
+  const allFrames = div("tl-frames", all);
+  const heat = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  heat.setAttribute("class", "tl-heat");
+  heat.setAttribute("viewBox", "0 0 100 100");
+  heat.setAttribute("preserveAspectRatio", "none");
+  all.append(heat);
+  const mark = div("tl-mark", all);
+  const zoom = div("tl-strip tl-zoom", root);
+  const zoomFrames = div("tl-frames", zoom);
+  const shadeL = div("tl-shade", zoom);
+  const shadeR = div("tl-shade", zoom);
+  const now = div("tl-now", zoom);
+  const win = div("tl-win", zoom);
+  const hl = div("tl-h l", win);
+  const hr = div("tl-h r", win);
+  const hint = div("tl-hint", root);
+  for (const [el, name] of [[win, "Mover el clip"], [hl, "Desde"], [hr, "Hasta"]]) {
+    el.tabIndex = 0;
+    el.setAttribute("role", "slider");
+    el.setAttribute("aria-label", name);
+  }
+
+  let total = 0, start = 0, dur = 4, view = 0, span = 15, paint = null, drag = null, pan = 0;
+
+  const maxDur = () => Math.min(MAX_CLIP_S, total);
+  const minDur = () => Math.min(MIN_CLIP_S, total);
+
+  function tiles(box, from, secs) {
+    const w = box.clientWidth, h = box.clientHeight;
+    if (!w || !paint) return;
+    const step = secs * h / w;                       // square tiles, pinned to the clock so they glide when panning
+    const first = Math.floor(from / step), count = Math.ceil(w / h) + 1;
+    while (box.children.length < count) box.append(document.createElement("div"));
+    [...box.children].forEach((el, i) => {
+      const t = (first + i) * step;
+      el.hidden = i >= count || t >= total;
+      if (el.hidden) return;
+      el.style.left = `${(t - from) / secs * w}px`;
+      el.style.width = `${h + 1}px`;
+      paint(el, Math.min(total - 0.05, t + step / 2), h + 1, h);
+    });
+  }
+
+  function draw() {
+    const pct = (t) => `${clamp((t - view) / span * 100, 0, 100)}%`;
+    range.textContent = `${fmtClock(start)} – ${fmtClock(start + dur)}`;
+    len.textContent = `${dur.toFixed(1)} s`;
+    win.style.left = shadeL.style.width = pct(start);
+    win.style.width = `${dur / span * 100}%`;
+    shadeR.style.left = pct(start + dur);
+    shadeR.style.right = shadeL.style.left = "0";
+    mark.style.left = `${start / total * 100}%`;
+    mark.style.width = `${dur / total * 100}%`;
+    for (const [el, v] of [[win, start], [hl, start], [hr, start + dur]]) {
+      el.setAttribute("aria-valuemin", "0");
+      el.setAttribute("aria-valuemax", total.toFixed(1));
+      el.setAttribute("aria-valuenow", v.toFixed(1));
+      el.setAttribute("aria-valuetext", fmtClock(v));
+    }
+    tiles(zoomFrames, view, span);
+  }
+
+  function centre() { view = clamp(start + dur / 2 - span / 2, 0, total - span); }
+
+  function moveTo(t) { start = clamp(t, 0, total - dur); }
+
+  // Moves one edge; past the maximum length the other edge follows, like in the phone's own editors.
+  function moveEdge(left, t) {
+    const end = start + dur;
+    if (left) {
+      const a = clamp(t, 0, end - minDur());
+      dur = Math.min(end - a, maxDur());
+      start = a;
+    } else {
+      const b = clamp(t, start + minDur(), total);
+      dur = Math.min(b - start, maxDur());
+      start = b - dur;
+    }
+  }
+
+  function apply(x) {
+    const box = drag.box.getBoundingClientRect();
+    const f = (x - box.left) / box.width;
+    if (drag.kind === "all") {
+      moveTo(clamp(f, 0, 1) * total - dur / 2);
+      centre();
+    } else {
+      const t = view + f * span - drag.grab;
+      if (drag.kind === "win") moveTo(t);
+      else moveEdge(drag.kind === "l", t);
+      pan = f < 0.06 ? -1 : f > 0.94 ? 1 : 0;      // holding near an edge scrolls the strip
+    }
+    draw();
+    onChange(start, dur, drag.kind === "r" ? start + dur : start, true);
+  }
+
+  function autoPan() {
+    if (!drag) return;
+    if (pan && drag.kind !== "all") {
+      const v = clamp(view + pan * 0.12, 0, total - span);
+      if (v !== view) { view = v; apply(drag.x); }
+    }
+    requestAnimationFrame(autoPan);
+  }
+
+  function down(e, box, kind, at) {
+    if (e.button || !total) return;
+    e.stopPropagation();
+    box.setPointerCapture(e.pointerId);
+    const r = zoom.getBoundingClientRect();
+    const t = view + (e.clientX - r.left) / r.width * span;
+    drag = { box, kind, grab: kind === "all" ? 0 : t - at, x: e.clientX, id: e.pointerId };
+    pan = 0;
+    apply(e.clientX);
+    requestAnimationFrame(autoPan);
+  }
+  all.addEventListener("pointerdown", (e) => down(e, all, "all"));
+  zoom.addEventListener("pointerdown", (e) => {
+    if (e.target === hl) return down(e, zoom, "l", start);
+    if (e.target === hr) return down(e, zoom, "r", start + dur);
+    if (e.target === win) return down(e, zoom, "win", start);
+    const r = zoom.getBoundingClientRect();          // a tap outside brings the clip there
+    moveTo(view + (e.clientX - r.left) / r.width * span - dur / 2);
+    down(e, zoom, "win", start);
+  });
+  for (const box of [all, zoom]) {
+    box.addEventListener("pointermove", (e) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      drag.x = e.clientX;
+      apply(e.clientX);
+    });
+    for (const ev of ["pointerup", "pointercancel"]) {
+      box.addEventListener(ev, (e) => {
+        if (!drag || drag.id !== e.pointerId) return;
+        drag = null;
+        centre();
+        draw();
+        onChange(start, dur, start, false);
+      });
+    }
+  }
+  for (const [el, kind] of [[win, "win"], [hl, "l"], [hr, "r"]]) {
+    el.addEventListener("keydown", (e) => {
+      const k = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+      if (!k || !total) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const by = k * (e.shiftKey ? 5 : 0.1);
+      if (kind === "win") moveTo(start + by);
+      else moveEdge(kind === "l", (kind === "l" ? start : start + dur) + by);
+      centre();
+      draw();
+      onChange(start, dur, start, false);
+    });
+  }
+  function redraw() {
+    if (!total) return;
+    tiles(allFrames, 0, total);
+    draw();
+  }
+  window.addEventListener("resize", redraw);
+
+  return {
+    get start() { return Math.round(start * 10) / 10; },
+    get dur() { return Math.round(dur * 10) / 10; },
+    get dragging() { return Boolean(drag); },
+    load(o) {
+      total = o.duration;
+      paint = o.paint;
+      dur = Math.min(4, maxDur());
+      span = Math.min(15, total);
+      moveTo(o.start || 0);
+      centre();
+      all.hidden = total <= span;                   // a short video already fits in the magnified strip
+      hint.textContent = all.hidden ? "Arrastra el marco o sus bordes"
+        : "Arriba buscas, abajo ajustas desde y hasta";
+      const v = o.heat || [];
+      heat.innerHTML = v.length ? `<path fill="rgba(244,240,230,.55)" d="M0 100 ${v.map((h, i) =>
+        `L${((i + 0.5) / v.length * 100).toFixed(1)} ${(100 - h * 100).toFixed(0)}`).join(" ")} L100 100Z"/>` : "";
+      now.hidden = true;
+      redraw();
+    },
+    go(t) { moveTo(t); centre(); draw(); onChange(start, dur, start, false); },
+    playhead(t) {
+      now.hidden = drag !== null || t < start || t > start + dur;
+      now.style.left = `${(t - view) / span * 100}%`;
+    },
+    redraw,
+    stop() { total = 0; },
+  };
+}
+
+// Paints one frame of a thumbnail sheet, covering a w x h box.
+function paintBoard(board, el, t, w, h) {
+  const per = board.rows * board.columns;
+  const last = board.urls.length * per - 1;
+  const n = clamp(Math.floor(t / board.interval), 0, last);
+  const k = Math.max(w / board.width, h / board.height);
+  const fw = board.width * k, fh = board.height * k;
+  const col = n % per % board.columns, row = Math.floor(n % per / board.columns);
+  el.style.backgroundImage = `url("${board.urls[Math.floor(n / per)]}")`;
+  el.style.backgroundSize = `${fw * board.columns}px auto`;
+  el.style.backgroundPosition = `${-col * fw - (fw - w) / 2}px ${-row * fh - (fh - h) / 2}px`;
+}
+
+// ---- YouTube ----
+let ytVideo = null;
+let ytPlayer = null;
+let ytApi = null;
+
+const ytTrim = makeTrimmer(els.ytTrim, (start, dur, t, dragging) => {
+  if (draft && draft.youtube) clearMedia();         // the prepared clip is no longer what is selected
+  if (dragging) {
+    if (!showStill(t) && ytPlayer) ytPlayer.seekTo(t, true);
+    return;
+  }
+  if (!ytPlayer) return;
+  ytPlayer.seekTo(start, true);
+  ytPlayer.playVideo();
+});
+
+function showStill(t) {
+  const board = ytVideo && ytVideo.boards[ytVideo.boards.length - 1];
+  if (!board) return false;
+  const w = els.ytStill.parentElement.clientWidth, h = els.ytStill.parentElement.clientHeight;
+  els.ytStill.hidden = false;
+  paintBoard(board, els.ytStill, t, w, h);
+  return true;
+}
+
+// Repeats only the chosen seconds, so what plays is exactly what will be sent.
+setInterval(() => {
+  if (!ytPlayer || ytTrim.dragging || !els.ytBox.classList.contains("visible")) return;
+  const t = ytPlayer.getCurrentTime();
+  if (ytPlayer.getPlayerState() !== 1) return;
+  if (t >= ytTrim.start + ytTrim.dur || t < ytTrim.start - 1) ytPlayer.seekTo(ytTrim.start, true);
+  else {
+    els.ytStill.hidden = true;
+    ytTrim.playhead(t);
+  }
+}, 80);
+
+function loadYtApi() {
+  ytApi ||= new Promise((resolve, reject) => {
+    window.onYouTubeIframeAPIReady = () => resolve(window.YT);
+    const sc = document.createElement("script");
+    sc.src = "https://www.youtube.com/iframe_api";
+    sc.onerror = () => { ytApi = null; reject(new Error("yt")); };
+    document.head.append(sc);
+  });
+  return ytApi;
+}
+
+async function showYtPlayer(info) {
+  ytPlayer = null;
+  showStill(info.start);
+  const frame = document.createElement("iframe");
+  // YouTube needs an origin to play; the page's own policy sends none. The private path is never sent.
+  frame.referrerPolicy = "strict-origin-when-cross-origin";
+  frame.allow = "autoplay; encrypted-media; picture-in-picture";
+  frame.src = `https://www.youtube.com/embed/${info.id}?${new URLSearchParams({
+    enablejsapi: 1, playsinline: 1, rel: 0, controls: 0, disablekb: 1, fs: 0, start: Math.floor(info.start),
+    origin: location.origin })}`;
+  els.ytPlayer.replaceChildren(frame);
+  try {
+    const YT = await loadYtApi();
+    if (ytVideo !== info) return;
+    const player = new YT.Player(frame, { events: {
+      onReady: () => {
+        if (ytVideo !== info) return;
+        ytPlayer = player;
+        if (els.ytSound.checked) player.unMute(); else player.mute();
+        player.seekTo(ytTrim.start, true);
+        player.playVideo();
+        // Some phones only let it start by itself without sound.
+        const stuck = () => ytPlayer === player && ![1, 2, 3].includes(player.getPlayerState());
+        setTimeout(() => {
+          if (!stuck()) return;
+          player.mute();
+          player.playVideo();
+          setTimeout(() => { if (stuck()) useCopy(info); }, 3000);
+        }, 1500);
+      },
+      onError: () => useCopy(info),
+    } });
+  } catch { /* the strips still work without the player */ }
+}
+
+// Many music videos refuse to play outside YouTube: the server fetches a small copy to choose from.
+async function useCopy(info) {
+  if (ytVideo !== info || info.copy) return;
+  info.copy = true;
+  ytPlayer = null;
+  showStill(ytTrim.start);
+  const msg = info.boards.length
+    ? "YouTube no deja reproducirlo aquí. Preparando una copia; mientras, puedes elegir con las imágenes..."
+    : "Preparando el video...";
+  setToast(msg);
+  try {
+    const { url } = await postJson("/api/web/youtube/preview", { url: `https://youtu.be/${info.id}` });
+    if (ytVideo !== info) return;
+    const v = document.createElement("video");
+    v.playsInline = true;
+    v.loop = true;
+    v.muted = !els.ytSound.checked;
+    v.src = url;
+    const play = () => v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+    v.addEventListener("click", () => {
+      if (v.paused) play();
+      else if (v.muted && els.ytSound.checked) v.muted = false;
+      else v.pause();
+    });
+    // A decoding error kills the element for good: start it again at the chosen moment.
+    let revived = 0;
+    v.addEventListener("error", () => {
+      if (ytVideo !== info || ++revived > 20) return;
+      setTimeout(() => { v.load(); v.currentTime = ytTrim.start; play(); }, 200);
+    });
+    els.ytPlayer.replaceChildren(v);
+    ytPlayer = {
+      getCurrentTime: () => v.currentTime,
+      getPlayerState: () => (v.paused ? 2 : v.seeking || v.readyState < 3 ? 3 : 1),
+      seekTo: (t) => { v.currentTime = t; },
+      playVideo: play,
+      pauseVideo: () => v.pause(),
+      mute: () => { v.muted = true; },
+      unMute: () => { v.muted = false; },
+      isMuted: () => v.muted,
+    };
+    v.currentTime = ytTrim.start;
+    if (!info.boards.length) info.strip = takeShots(url, info.duration, ytTrim, () => ytVideo === info);
+    if (els.ytBox.classList.contains("visible") && !draft) play();
+    if (els.toast.textContent === msg) setToast("");
+  } catch (err) {
+    if (ytVideo === info) setToast(err.message, true);
+  }
+}
+
+els.btnYt.addEventListener("click", () => {
+  if (els.ytBox.classList.toggle("visible")) { els.ytUrl.focus(); ytTrim.redraw(); }
+  else if (ytPlayer) ytPlayer.pauseVideo();
+});
+
+async function findYt() {
+  const url = els.ytUrl.value.trim();
+  if (!url) { setToast("Pega un link de YouTube", true); return; }
+  setBusy(true);
+  setProgress("busy");
+  setToast("Buscando el video...");
+  try {
+    const info = await postJson("/api/web/youtube/info", { url });
+    if (draft && draft.youtube) clearMedia();
+    ytVideo = info;
+    els.ytTitle.textContent = info.title;
+    els.ytFound.classList.add("visible");
+    els.ytStill.hidden = true;
+    const small = info.boards[0];
+    const upright = small && small.width < small.height;     // Shorts: nothing is cut at the sides of the frame
+    document.querySelectorAll(".yt-side").forEach((el) => { el.hidden = upright; });
+    els.ytPeaks.replaceChildren();
+    if (info.peaks.length) {
+      const lbl = document.createElement("span");
+      lbl.textContent = "Lo más repetido:";
+      els.ytPeaks.append(lbl);
+      for (const t of info.peaks) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip";
+        b.textContent = `🔥 ${fmtClock(t).split(".")[0]}`;
+        b.addEventListener("click", () => ytTrim.go(t));
+        els.ytPeaks.append(b);
+      }
+    }
+    ytTrim.load({ duration: info.duration, start: info.start, heat: info.heat,
+      paint: (el, t, w, h) => (info.strip ? info.strip(el, t) : small && paintBoard(small, el, t, w, h)) });
+    els.ytUrl.blur();
+    setToast("");
+    if (small) showYtPlayer(info);
+    else useCopy(info);       // YouTube has no thumbnails for some short videos: take them from the copy
+  } catch (err) {
+    ytVideo = null;
+    ytPlayer = null;
+    ytTrim.stop();
+    els.ytPlayer.replaceChildren();
+    els.ytFound.classList.remove("visible");
+    setToast(err.message, true);
+  } finally {
+    setProgress(null);
+    setBusy(false);
+  }
+}
+const syncYtFind = () => { els.ytFind.textContent = els.ytUrl.value.trim() ? "Buscar" : "Pegar"; };
+els.ytUrl.addEventListener("input", syncYtFind);
+els.ytUrl.addEventListener("paste", () => setTimeout(() => {
+  syncYtFind();
+  if (/youtu\.?be/.test(els.ytUrl.value) && !els.ytFind.disabled) findYt();
+}));
+els.ytFind.addEventListener("click", async () => {
+  if (!els.ytUrl.value.trim()) {
+    try { els.ytUrl.value = (await navigator.clipboard.readText()).trim().slice(0, 300); } catch { /* no permission */ }
+    syncYtFind();
+    if (!els.ytUrl.value) { els.ytUrl.focus(); return; }
+  }
+  findYt();
+});
+els.ytUrl.addEventListener("keydown", (e) => { if (e.key === "Enter" && !els.ytFind.disabled) findYt(); });
+els.ytSound.addEventListener("change", () => {
+  if (draft && draft.youtube) clearMedia();
+  if (!ytPlayer) return;
+  if (els.ytSound.checked) ytPlayer.unMute(); else ytPlayer.mute();
+});
+
+async function makeYt() {
+  if (ytPlayer) ytPlayer.pauseVideo();
+  setToast("Descargando y comprimiendo ese momento...");
+  setProgress("busy");
+  const d = await postJson("/api/web/youtube/draft", {
+    url: `https://youtu.be/${ytVideo.id}`, start: ytTrim.start, dur: ytTrim.dur, sound: els.ytSound.checked });
+  clearMedia();
+  draft = d;
+  draft.youtube = true;
+  els.mediaMeta.textContent = `YouTube, ${d.sound ? "con" : "sin"} sonido (${fmtSize(d.media_size)})`;
+  showMedia(d.preview_url, d.preview_is_video);
+  updatePreviewText();
+}
+els.ytMake.addEventListener("click", async () => {
+  if (!ytVideo) return;
+  setBusy(true);
+  try {
+    await makeYt();
+    setToast("Listo. Míralo arriba y envíalo, o elige otro momento.");
+    els.prevLabel.scrollIntoView({ behavior: "smooth", block: "center" });
+  } catch (err) {
+    setToast(err.message, true);
+  } finally {
+    setProgress(null);
+    setBusy(false);
+  }
+});
+
+// ---- Trimming a video from the phone: same strips, with frames taken from the file itself ----
+const fileTrim = makeTrimmer(els.fileTrim, (start, dur, t, dragging) => {
+  if (!els.scrVid.seeking || !dragging) els.scrVid.currentTime = t;
+  if (dragging) els.scrVid.pause(); else els.scrVid.play().catch(() => {});
+});
+function startFileTrim(file, duration) {
+  const strip = takeShots(URL.createObjectURL(file), duration, fileTrim, () => selectedFile === file);
+  fileTrim.load({ duration, start: 0, paint: strip });
+}
+
+// Fills the strip with frames read from the video itself; returns the painter for it.
+function takeShots(src, duration, trimmer, wanted) {
+  const count = Math.min(40, Math.ceil(duration));
+  const shots = new Array(count);
+  const v = document.createElement("video");
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 120;
+  v.muted = v.playsInline = true;
+  v.preload = "auto";
+  let i = 0;
+  const done = () => { v.removeAttribute("src"); v.load(); URL.revokeObjectURL(src); };
+  v.onloadeddata = () => { v.currentTime = duration / count / 2; };
+  v.onseeked = () => {
+    if (!wanted()) { done(); return; }
+    const m = Math.min(v.videoWidth, v.videoHeight);
+    cv.getContext("2d").drawImage(v, (v.videoWidth - m) / 2, (v.videoHeight - m) / 2, m, m, 0, 0, 120, 120);
+    shots[i] = cv.toDataURL("image/jpeg", 0.6);
+    trimmer.redraw();
+    if (++i < count) v.currentTime = (i + 0.5) * duration / count;
+    else done();
+  };
+  v.src = src;
+  return (el, t) => {
+    let k = clamp(Math.floor(t / duration * count), 0, count - 1);
+    while (k > 0 && !shots[k]) k--;
+    el.style.backgroundImage = shots[k] ? `url("${shots[k]}")` : "";
+    el.style.backgroundSize = "cover";
+  };
+}
+
+// ---- Camera ----
+let camStream = null;
+let camFacing = "environment";
+let camIsVideo = false;
+let camRec = null;
+let camTimer = 0;
+let camTry = 0;   // ignores permission answers that arrive after closing or flipping
+
+function stopCamStream() {
+  if (camStream) camStream.getTracks().forEach((t) => t.stop());
+  camStream = null;
+  els.camVid.srcObject = null;
+}
+
+function camHint() {
+  els.camHint.textContent = camIsVideo
+    ? `Toca para grabar, hasta ${MAX_CLIP_S} segundos${camStream && !camStream.getAudioTracks().length ? " (sin micrófono)" : ""}`
+    : "Lo que ves en el cuadrado es lo que se envía";
+}
+
+function camFallback(text) {
+  els.camHelpText.textContent = text;
+  els.camHelp.classList.add("visible");
+  els.shutter.disabled = true;
+}
+
+async function startCamStream() {
+  stopCamStream();
+  const attempt = ++camTry;
+  els.shutter.disabled = true;
+  els.camHelp.classList.remove("visible");
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    camFallback("Este navegador no deja usar la cámara desde la página.");
+    return;
+  }
+  try {
+    const video = { facingMode: { ideal: camFacing }, width: { ideal: 1280 }, height: { ideal: 720 } };
+    let stream;
+    try {   // the microphone is only asked for when recording video, and is optional
+      stream = await navigator.mediaDevices.getUserMedia({ audio: camIsVideo, video });
+    } catch (err) {
+      if (!camIsVideo || attempt !== camTry) throw err;
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video });
+    }
+    if (attempt !== camTry) { stream.getTracks().forEach((t) => t.stop()); return; }
+    camStream = stream;
+    els.camView.classList.toggle("front", camFacing === "user");
+    els.camVid.srcObject = stream;
+    await els.camVid.play();
+    els.shutter.disabled = false;
+    camHint();
+  } catch (err) {
+    if (attempt !== camTry) return;
+    stopCamStream();
+    camFallback(err.name === "NotAllowedError"
+      ? "No hay permiso para usar la cámara. Actívalo en el navegador o usa la del teléfono."
+      : "No se pudo abrir la cámara.");
+  }
+}
+
+function setCamMode(isVideo) {
+  camIsVideo = isVideo;
+  els.camPhoto.setAttribute("aria-pressed", String(!isVideo));
+  els.camVideo.setAttribute("aria-pressed", String(isVideo));
+  els.shutter.classList.toggle("video", isVideo);
+  camHint();
+}
+
+function closeCamera() {
+  camTry++;
+  clearInterval(camTimer);
+  if (camRec) { camRec.onstop = null; camRec.stop(); camRec = null; }
+  setRecording(false);
+  stopCamStream();
+  els.cam.classList.remove("visible");
+  document.body.style.overflow = "";
+}
+
+function setRecording(on) {
+  els.camView.classList.toggle("rec", on);
+  els.shutter.classList.toggle("rec", on);
+  for (const b of [els.camFlip, els.camPhoto, els.camVideo]) b.disabled = on;
+  if (!on) camHint();
+}
+
+function takePhoto() {
+  const v = els.camVid;
+  const side = Math.min(v.videoWidth, v.videoHeight);
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = Math.min(1080, side);
+  cv.getContext("2d").drawImage(v, (v.videoWidth - side) / 2, (v.videoHeight - side) / 2, side, side, 0, 0, cv.width, cv.height);
+  cv.toBlob((b) => {
+    closeCamera();
+    if (b) attachFile(new File([b], "foto.jpg", { type: "image/jpeg" }));
+    else setToast("No se pudo tomar la foto", true);
+  }, "image/jpeg", 0.92);
+}
+
+function startRecording() {
+  const types = ["video/mp4", "video/webm;codecs=vp8,opus", "video/webm"];
+  const mime = window.MediaRecorder && types.find((t) => MediaRecorder.isTypeSupported(t));
+  if (!mime) { camFallback("Este navegador no graba video desde la página."); return; }
+  const chunks = [];
+  const rec = new MediaRecorder(camStream, { mimeType: mime, videoBitsPerSecond: 4000000 });
+  camRec = rec;
+  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = () => {
+    const type = mime.split(";")[0];
+    camRec = null;
+    closeCamera();
+    if (chunks.length) attachFile(new File(chunks, type === "video/mp4" ? "video.mp4" : "video.webm", { type }));
+    else setToast("La grabación quedó vacía; intenta de nuevo", true);
+  };
+  rec.start();
+  setRecording(true);
+  const t0 = performance.now();
+  const tick = () => {
+    const s = (performance.now() - t0) / 1000;
+    els.camHint.textContent = `Grabando ${Math.min(s, MAX_CLIP_S).toFixed(1)} / ${MAX_CLIP_S} s. Toca para terminar`;
+    if (s >= MAX_CLIP_S) stopRecording();
+  };
+  tick();
+  camTimer = setInterval(tick, 100);
+}
+
+function stopRecording() {
+  clearInterval(camTimer);
+  if (camRec && camRec.state !== "inactive") camRec.stop();
+}
+
+els.btnCam.addEventListener("click", () => {
+  els.cam.classList.add("visible");
+  document.body.style.overflow = "hidden";
+  setCamMode(camIsVideo);
+  startCamStream();
+});
+els.camClose.addEventListener("click", closeCamera);
+els.camFlip.addEventListener("click", () => {
+  camFacing = camFacing === "user" ? "environment" : "user";
+  startCamStream();
+});
+for (const [btn, isVideo] of [[els.camPhoto, false], [els.camVideo, true]]) {
+  btn.addEventListener("click", () => {
+    if (camIsVideo === isVideo) return;
+    setCamMode(isVideo);
+    startCamStream();
+  });
+}
+els.camNativePhoto.addEventListener("click", () => els.nativePhoto.click());
+els.camNativeVideo.addEventListener("click", () => els.nativeVideo.click());
+els.shutter.addEventListener("click", () => {
+  if (!camStream) return;
+  if (!camIsVideo) takePhoto();
+  else if (camRec) stopRecording();
+  else startRecording();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && camStream) closeCamera();   // never leave the camera on in the background
+});
+
+els.scrVid.addEventListener("click", () => { els.scrVid.muted = !els.scrVid.muted; });   // tap the preview to hear it
+
+els.scrVid.addEventListener("timeupdate", () => {
+  if (!els.trimBox.classList.contains("visible") || fileTrim.dragging) return;
+  const t = els.scrVid.currentTime;
+  if (t >= fileTrim.start + fileTrim.dur || t < fileTrim.start - 0.2) els.scrVid.currentTime = fileTrim.start;
+  else fileTrim.playhead(t);
+});
+
+els.btnSend.addEventListener("click", async () => {
+  const text = els.txtMsg.value.trim();
+  const pickYt = !draft && !selectedFile && ytVideo && els.ytBox.classList.contains("visible");
+  if (!text && !selectedFile && !draft && !pickYt) {
+    setToast("Escribe un mensaje o elige una foto/video", true);
+    return;
+  }
+  setBusy(true);
+  let note = "";
+  try {
+    if (pickYt) await makeYt();                     // no need to press "Usar este momento" first
+    let ready = draft;
+    if (selectedFile) {
+      const original = selectedFile.size;
+      const trimmed = els.trimBox.classList.contains("visible");
+      const trim = { trim_start: trimmed ? fileTrim.start : 0, trim_dur: trimmed ? fileTrim.dur : MAX_CLIP_S,
+        sound: els.soundRow.classList.contains("visible") && els.soundOn.checked ? 1 : 0 };
+      setToast("Preparando...");
+      const blob = await shrinkPhoto(selectedFile);
+      ready = await uploadDraft(blob, { name: blob.name || "media", ...trim }, (f) => {
+        setProgress(f < 1 ? f : "busy");
+        setToast(f < 1 ? `Subiendo ${Math.round(f * 100)}%` : "Recortando y comprimiendo...");
+      });
+      note = ` (${fmtSize(original)} → ${fmtSize(ready.media_size)})`;
+    }
+    setToast("Enviando...");
+    await postJson("/api/web/send", ready ? { text, draft_id: ready.draft_id } : { text });
+    draft = null;   // published: nothing left to discard
+    els.txtMsg.value = "";
+    clearMedia();
+    els.ytBox.classList.remove("visible");
+    if (ytPlayer) ytPlayer.pauseVideo();
+    setToast(`¡Enviado a ${BOOT.to_name}!${note}`);
+    fetchHistoryOnce();
+  } catch (err) {
+    setToast(err.message || "No se pudo enviar", true);
+  } finally {
+    setProgress(null);
+    setBusy(false);
+  }
+});
+
+function fmtTime(ts) {
+  const d = new Date(ts * 1000);
+  const diffS = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+  if (diffS < 60) return "ahora";
+  if (diffS < 3600) return `hace ${Math.floor(diffS / 60)} min`;
+  return d.toLocaleString("es-CL", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function renderHistory(messages) {
+  els.histCount.textContent = messages.length ? `${messages.length}` : "";
+  if (!messages.length) {
+    els.history.innerHTML = `<div class="empty">Todavía no hay mensajes. ¡Envía el primero!</div>`;
+    return;
+  }
+  els.history.innerHTML = "";
+  for (const m of messages) {
+    const item = document.createElement("article");
+    item.className = `msg-item ${m.outgoing ? "outgoing" : "incoming"}`;
+
+    const head = document.createElement("div");
+    head.className = "msg-head";
+    const who = document.createElement("span");
+    who.className = "msg-who";
+    who.textContent = m.outgoing ? `Tú → ${m.to_name}` : `${m.from_name} → Tú`;
+    const tm = document.createElement("span");
+    tm.className = "msg-time";
+    tm.textContent = fmtTime(m.created_at);
+    head.append(who, tm);
+    item.append(head);
+
+    if (m.preview_url) {
+      const wrap = document.createElement("div");
+      wrap.className = "msg-media";
+      if (m.preview_is_video) {
+        const v = document.createElement("video");
+        v.src = m.preview_url;
+        v.muted = true;
+        v.loop = true;
+        v.playsInline = true;
+        v.autoplay = true;
+        wrap.append(v);
+        if (m.sound) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "btn-sound";
+          const label = () => { b.textContent = v.muted ? "Oír" : "Silenciar"; };
+          label();
+          b.addEventListener("click", () => {
+            v.muted = !v.muted;
+            if (!v.muted) { v.currentTime = 0; v.play().catch(() => {}); }
+            label();
+          });
+          wrap.append(b);
+        }
+      } else {
+        const img = document.createElement("img");
+        img.src = m.preview_url;
+        img.loading = "lazy";
+        wrap.append(img);
+      }
+      item.append(wrap);
+    }
+
+    if (m.text) {
+      const txt = document.createElement("div");
+      txt.className = "msg-text";
+      txt.textContent = m.text;
+      item.append(txt);
+    }
+
+    const foot = document.createElement("div");
+    foot.className = "msg-foot";
+    const st = document.createElement("span");
+    const sizeInfo = m.media_size ? ` · ${Math.round(m.media_size / 1024)} KB` : "";
+    st.textContent = (m.seen_at ? "✓ Visto" : "Enviado") + sizeInfo;
+    foot.append(st);
+
+    item.append(foot);
+    els.history.append(item);
+  }
+}
+
+async function fetchHistoryOnce() {
+  try {
+    const res = await fetch("/api/web/history?wait=0", {
+      headers: { "X-Web-Token": BOOT.token },
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    currentSig = data.sig || "";
+    renderHistory(data.messages || []);
+    els.hdrLive.textContent = "En línea";
+  } catch {
+    els.hdrLive.textContent = "Reconectando...";
+  }
+}
+
+async function pollLoop() {
+  await fetchHistoryOnce();
+  while (true) {
+    try {
+      const url = `/api/web/history?wait=25&sig=${encodeURIComponent(currentSig)}`;
+      const res = await fetch(url, { headers: { "X-Web-Token": BOOT.token } });
+      if (!res.ok) throw new Error("http");
+      const data = await res.json();
+      els.hdrLive.textContent = "En línea";
+      if (data.sig && data.sig !== currentSig) {
+        currentSig = data.sig;
+        renderHistory(data.messages || []);
+      }
+    } catch {
+      els.hdrLive.textContent = "Reconectando...";
+      await new Promise(r => setTimeout(r, 3000));
+    }
+  }
+}
+
+updatePreviewText();
+pollLoop();
+</script>
+</body>
+</html>

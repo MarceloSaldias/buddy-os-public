@@ -1,0 +1,14 @@
+## BuddyOS ESP-IDF Component Dependencies
+dependencies:
+  idf: ">=5.5.0"
+  waveshare/esp32_s3_touch_amoled_2_16:
+    version: "^2.0.1"
+  waveshare/qmi8658:
+    version: "*"
+  lvgl/lvgl:
+    version: "^9.*"
+    public: true
+  microlink:
+    git: https://github.com/CamM2325/microlink.git
+    path: components/microlink
+    version: ebfd26ac770422f84492756efc298a11363d0f30  # pinned (was main)

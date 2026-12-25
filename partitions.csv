@@ -1,0 +1,8 @@
+# BuddyOS 16 MB Flash Partition Table (OTA-ready)
+# Name,   Type, SubType, Offset,   Size,   Flags
+nvs,      data, nvs,     0x9000,   0x6000,
+otadata,  data, ota,     0xf000,   0x2000,
+phy_init, data, phy,     0x11000,  0x1000,
+ota_0,    app,  ota_0,   0x20000,  6M,
+ota_1,    app,  ota_1,   ,         6M,
+storage,  data, spiffs,  ,         3584K,

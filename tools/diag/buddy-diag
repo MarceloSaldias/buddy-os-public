@@ -1,0 +1,571 @@
+#!/usr/bin/env python3
+"""buddy-diag: timed battery diagnostics for minivaldo, reported through buddy-notify.
+
+  buddy-diag passive           # summarize 24 h locally, --daily logs and notifies
+  buddy-diag crashes           # decode panic traces from local symbols
+  buddy-diag start reposo      # mark the start of a test window and ask the user to unplug
+  buddy-diag start dictado     # same, asking for a dictation first
+  buddy-diag report reposo     # measure the window since `start`, log it and notify
+  buddy-diag night             # report last night's Night Mode window (00:00-08:00 Chile)
+  buddy-diag baseline          # show isolated v0.5.4 reference runs from the last week
+  buddy-diag status            # print the device's current /api/pm summary (no notification)
+
+Data: battery samples from the companion (SQLite or CSV) and the device's `GET /api/pm`
+(time per power mode since boot). Results are appended to ~/.local/share/buddy-ota/diag/log.jsonl.
+`--no-notify` prints only. A notification wakes the panel, so nothing is sent mid-window.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import re
+import sqlite3
+import statistics
+import subprocess
+import sys
+import time
+import urllib.request
+from contextlib import closing
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import NamedTuple
+from zoneinfo import ZoneInfo
+
+COMPANION = os.environ.get("BUDDY_DIAG_COMPANION", "http://100.64.0.1:8787")
+DATA_DIR = Path(os.environ.get("BUDDY_DIAG_DIR", "~/.local/share/buddy-ota/diag")).expanduser()
+NOTIFY = os.environ.get("BUDDY_NOTIFY_BIN", os.path.expanduser("~/.local/bin/buddy-notify"))
+TZ = ZoneInfo("America/Santiago")
+
+DB = Path(os.environ.get("BUDDY_DIAG_DB", "~/.local/share/buddy-ota/battery.sqlite")).expanduser()
+BF_VBUS, BF_CHARGING, BF_BATTERY = 1, 2, 4
+BF_WIFI, BF_TS, BF_BUSY, BF_SCREEN_OFF = 16, 32, 64, 128
+
+START_TEXT = {
+    "reposo": ("Prueba reposo: desenchufame",
+               "Dejame quieto boca arriba, sin tocarme, hasta el aviso de resultado."),
+    "dictado": ("Prueba dictado: desenchufame",
+                "Haz un dictado corto y luego dejame quieto, sin tocarme, hasta el resultado."),
+}
+
+
+def http_get(url: str, timeout: float = 8.0) -> str:
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def device_ips() -> list[str]:
+    ips = []
+    try:
+        out = subprocess.run(["tailscale", "status"], capture_output=True, text=True, timeout=10).stdout
+        for line in out.splitlines():
+            if re.search(r"\bminivaldo\b", line):
+                ips.append(line.split()[0])
+                m = re.search(r"direct (\d+\.\d+\.\d+\.\d+):", line)
+                if m:
+                    ips.insert(0, m.group(1))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ips
+
+
+def parse_pm(txt: str) -> dict | None:
+    values = dict(re.findall(r"^(\w+):\s*([\w.\-]+)$", txt, re.M))
+    if not values.get("uptime_s", "").isdigit():
+        return None
+    pm = {k: int(values[k]) for k in ("uptime_s", "uptime_us", "auto_sleep_us", "night_sleep_us",
+                                      "recordings", "panel_off", "panel_sleeps",
+                                      "panel_wakes", "panel_errors") if values.get(k, "").isdigit()}
+    pm.update(boot_id=values.get("boot_id"), fw=values.get("fw"), active_locks=[], locks_us={}, frames={})
+    for line in txt.splitlines():
+        fields = line.split()
+        if len(fields) >= 6 and fields[1] in ("CPU_FREQ_MAX", "APB_FREQ_MAX", "NO_LIGHT_SLEEP"):
+            key = fields[0] + "/" + fields[1]
+            if fields[3] != "0":
+                pm["active_locks"].append(key)
+            # RX and TX have the same name. These are channel-seconds, possibly overlapping.
+            pm["locks_us"][key] = pm["locks_us"].get(key, 0) + int(fields[5])
+        elif line.startswith("frames_"):
+            metrics = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", line)}
+            if "fps_x10" in metrics:
+                metrics["fps"] = metrics.pop("fps_x10") / 10
+            pm["frames"][fields[0][7:-1]] = metrics
+    return pm
+
+
+def read_pm() -> dict | None:
+    for ip in device_ips():
+        try:
+            pm = parse_pm(http_get(f"http://{ip}/api/pm", timeout=6))
+            if pm:
+                return pm
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def pm_delta(before: dict | None, after: dict | None) -> dict | None:
+    if not before or not after or not before.get("boot_id") or before["boot_id"] != after.get("boot_id"):
+        return None
+    if not before.get("fw") or before["fw"] != after.get("fw"):
+        return None
+    keys = ("uptime_us", "auto_sleep_us", "night_sleep_us", "recordings")
+    if not all(k in before and k in after for k in keys):
+        return None
+    diff = {k: after[k] - before[k] for k in keys}
+    total = diff["uptime_us"]
+    asleep = diff["auto_sleep_us"] + diff["night_sleep_us"]
+    if min(diff.values()) < 0 or total <= 0 or asleep > total:
+        return None
+    diff["sleep_pct"] = round(100 * asleep / total, 1)
+    diff["locks_us"] = {k: t - before["locks_us"][k] for k, t in after["locks_us"].items()
+                        if k in before["locks_us"] and t >= before["locks_us"][k]}
+    return diff
+
+
+class Sample(NamedTuple):
+    ts: float
+    pct: int
+    mv: int
+    rssi: int
+    flags: int
+    boot: str
+    fw: str
+
+
+def samples_between(t0: float, t1: float) -> list[Sample]:
+    # The dashboard JSON drops the boot id from each sample. Use the companion's
+    # read-only DB locally, or its CSV when explicitly targeting a remote server.
+    if DB.is_file() and "BUDDY_DIAG_COMPANION" not in os.environ:
+        with closing(sqlite3.connect(DB.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            return [Sample(*row) for row in db.execute(
+                """SELECT ts, pct, vbat_mv, rssi, flags, boot_id, fw FROM samples JOIN boots USING(boot_id)
+                   WHERE ts BETWEEN ? AND ? ORDER BY ts""", (t0, t1))]
+    hours = max(1, int((time.time() - t0) / 3600) + 2)
+    rows = csv.DictReader(http_get(f"{COMPANION}/api/battery.csv?hours={hours}", 15).splitlines())
+    report = json.loads(http_get(f"{COMPANION}/api/battery?hours={hours}", 15))
+    versions = {b["boot_id"]: b["fw"] for b in report["boots"]}
+    result = []
+    for r in rows:
+        ts = datetime.fromisoformat(r["iso_time"]).timestamp()
+        if t0 <= ts <= t1:
+            flags = sum(bit for key, bit in (("on_battery", BF_BATTERY), ("charging", BF_CHARGING),
+                                              ("wifi", BF_WIFI), ("tailscale", BF_TS),
+                                              ("osvaldo_busy", BF_BUSY), ("screen_off", BF_SCREEN_OFF))
+                        if int(r[key]))
+            result.append(Sample(ts, int(r["pct"]), int(r["vbat_mv"]), int(r["rssi"]), flags,
+                                 r["boot_id"], versions.get(r["boot_id"], "")))
+    return result
+
+
+def on_battery(s: Sample) -> bool:
+    return bool(s.flags & BF_BATTERY and not s.flags & (BF_VBUS | BF_CHARGING)
+                and 0 <= s.pct <= 100 and s.mv > 0)
+
+
+def eligible(s: Sample, night: bool) -> bool:
+    radios = s.flags & (BF_WIFI | BF_TS)
+    return bool(on_battery(s) and s.flags & BF_SCREEN_OFF and not s.flags & BF_BUSY
+                and radios == (0 if night else BF_WIFI | BF_TS))
+
+
+def continuous(a: Sample, b: Sample) -> bool:
+    return a.boot == b.boot and a.fw == b.fw and 0 < b.ts - a.ts <= 360
+
+
+def fit(run: list[Sample]) -> dict:
+    # Skip the initial load transient. Fit against wall time, never the sample number.
+    stable = [s for s in run if s.ts >= run[0].ts + 300]
+    if len(stable) < 3 or stable[-1].ts - stable[0].ts < 3600:
+        return {"invalid": "Menos de 1 h estable tras 5 min de ajuste."}
+    a, b = stable[0], stable[-1]
+    hours = [(s.ts - a.ts) / 3600 for s in stable]
+    pct = -statistics.linear_regression(hours, [s.pct for s in stable]).slope
+    mv = -statistics.linear_regression(hours, [s.mv for s in stable]).slope
+    m = dict(boot_id=a.boot, fw=a.fw, start=a.ts, end=b.ts, hours=round(hours[-1], 2),
+             pct_start=a.pct, pct_end=b.pct, mv_start=a.mv, mv_end=b.mv,
+             rssi=statistics.median(s.rssi for s in stable), stable_samples=len(stable),
+             rate_pct_h=round(pct, 2), rate_mv_h=round(mv, 1))
+    if m["rate_pct_h"] < 0 or m["rate_mv_h"] <= 0 or b.pct > a.pct:
+        m["invalid"] = "La bateria se recupero o subio. Repetir."
+    return m
+
+
+def measure(name: str, t0: float, t1: float) -> dict:
+    rows = samples_between(t0, t1)
+    night = name == "night"
+    m = {"samples": len(rows), "rate_pct_h": None}
+    if len(rows) < 2 or rows[0].ts - t0 > 360 or t1 - rows[-1].ts > (360 if night else 720):
+        return dict(m, invalid="Faltan muestras al inicio o al final.")
+    if not all(continuous(a, b) for a, b in zip(rows, rows[1:])):
+        return dict(m, invalid="Reinicio o hueco de datos en la prueba.")
+    # Allow unplugging/recording at the start. Never join runs across a USB sample.
+    first = next((i for i, s in enumerate(rows) if on_battery(s)), len(rows))
+    rows = rows[first:]
+    if not rows or not all(map(on_battery, rows)):
+        return dict(m, invalid="USB, carga o lectura de bateria invalida.")
+    duration = rows[-1].ts - rows[0].ts
+    if duration < 3600:
+        return dict(m, invalid="Menos de 1 h en bateria.")
+    for key, flag in (("off_share", BF_SCREEN_OFF), ("wifi_share", BF_WIFI)):
+        m[key] = round(sum(b.ts - a.ts for a, b in zip(rows, rows[1:]) if a.flags & flag) / duration, 4)
+    # A scheduled T3 report can wake the display just before the last sample.
+    # Night reports run later, but Wi-Fi can be restored at the 08:00 boundary.
+    while rows and not eligible(rows[-1], night) and t1 - rows[-1].ts <= 60:
+        rows.pop()
+    start = next((i for i, s in enumerate(rows) if eligible(s, night)), len(rows))
+    run = rows[start:]
+    if not run or run[0].ts - t0 > 1200 or not all(eligible(s, night) for s in run):
+        return dict(m, invalid="Pantalla, red o actividad T3 fuera del estado de prueba.")
+    m.update(fit(run))
+    return m
+
+
+def baseline() -> list[dict]:
+    # Keep individual reference runs. An isolated observation cannot establish
+    # a normal range, especially at different states of charge and Wi-Fi signal.
+    result = []
+    rows = samples_between(time.time() - 7 * 86400, time.time())
+    for night in (False, True):
+        run = []
+        for s in rows + [None]:
+            valid = s and s.fw == "0.5.4" and eligible(s, night)
+            if run and (not valid or not continuous(run[-1], s)):
+                m = fit(run)
+                if "invalid" not in m:
+                    result.append(dict(m, test="night" if night else "reposo"))
+                run = []
+            if valid:
+                run.append(s)
+    return result
+
+
+def notify(level: str, title: str, text: str, enabled: bool) -> None:
+    print(f"[{level}] {title} | {text}")
+    if not enabled:
+        return
+    try:
+        subprocess.run([NOTIFY, "-l", level, title, text], check=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"buddy-notify failed: {e}", file=sys.stderr)
+        sys.exit(2)
+
+
+def log(entry: dict) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with open(DATA_DIR / "log.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+def validate_day(name, m, before, after):
+    delta = pm_delta(before, after)
+    if not m.get("invalid"):
+        if not delta or m.get("boot_id") != after["boot_id"] or (m["fw"] and m["fw"] != after["fw"]):
+            m["invalid"] = "Faltan contadores del mismo arranque."
+        elif (name == "dictado") != (delta["recordings"] > 0):
+            m["invalid"] = "Sin dictado registrado." if name == "dictado" else "Hubo un dictado durante el reposo."
+        elif delta["night_sleep_us"]:
+            m["invalid"] = "Entro en modo noche durante la prueba."
+        else:
+            m["fw"] = after["fw"]
+    return delta
+
+
+def reference(name: str, m: dict) -> dict | None:
+    # Compare only independent valid tests under similar conditions. Historical
+    # v0.5.4 observations are kept separately, never mixed into a live baseline.
+    path = DATA_DIR / "log.jsonl"
+    if not path.is_file() or not m.get("fw"):
+        return None
+    runs = {}
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            prev = entry.get("measure") or {}
+            if (entry.get("test") == name and not prev.get("i2s_warning")
+                    and prev.get("fw") == m["fw"] and not prev.get("invalid")
+                    and prev.get("rate_pct_h", 0) > 0 and prev.get("rate_mv_h", 0) > 0
+                    and prev["end"] < m["start"] and abs(prev["pct_start"] - m["pct_start"]) <= 5
+                    and abs(prev["rssi"] - m["rssi"]) <= 8):
+                runs[prev["start"]] = prev
+    if len(runs) < 3:
+        return None
+    return {key: statistics.median(r[key] for r in runs.values()) for key in ("rate_pct_h", "rate_mv_h")}
+
+
+def verdict(name: str, m: dict, delta: dict | None, pm: dict | None) -> tuple[str, str, str]:
+    label = {"reposo": "Reposo", "dictado": "Dictado", "night": "Noche"}[name]
+    if m.get("invalid"):
+        return "info", f"{label}: prueba invalida", m["invalid"]
+    parts = [f"{m['pct_start']}->{m['pct_end']}% en {m['hours']} h", f"{m['rate_mv_h']} mV/h"]
+    if delta:
+        parts.append(f"sueno en ventana {delta['sleep_pct']:.0f}%")
+    # A chime can coincide with the final snapshot. Only flag sustained I2S usage.
+    i2s = (delta or {}).get("locks_us", {}).get("i2s_driver/APB_FREQ_MAX", 0)
+    active = any(k.startswith("i2s_driver/") for k in (pm or {}).get("active_locks", []))
+    level = "info"
+    if delta and i2s > delta["uptime_us"] * 0.05:
+        m["i2s_warning"] = True
+        parts.append(f"Revisar I2S ({i2s / 1e6:.0f} s acumulados)")
+        level = "error"
+    elif active:
+        parts.append("I2S activo al cierre")
+    elif (base := reference(name, m)):
+        m["reference"] = base
+        parts.append(f"base {base['rate_pct_h']:.2f} %/h y {base['rate_mv_h']:.1f} mV/h")
+        ratios = [m[k] / base[k] for k in base]
+        if min(ratios) > 1.15:
+            level = "error"
+        elif max(ratios) < 0.85 and m["rate_pct_h"] > 0:
+            level = "ok"
+    else:
+        parts.append("sin referencia suficiente")
+    return level, f"{label}: {m['rate_pct_h']} %/h", ", ".join(parts) + "."
+
+
+def cmd_start(name: str, do_notify: bool) -> None:
+    if not do_notify:
+        notify("info", *START_TEXT[name], False)
+        return
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    pm = read_pm()
+    if not pm or not pm.get("boot_id") or "auto_sleep_us" not in pm:
+        notify("info", "Prueba no iniciada", "Sin datos de energia del equipo. No hace falta desenchufarme.", True)
+        return
+    marker = {"name": name, "ts": time.time(), "pm": pm}
+    (DATA_DIR / f"{name}.json").write_text(json.dumps(marker), encoding="utf-8")
+    title, text = START_TEXT[name]
+    notify("info", title, text, do_notify)
+
+
+def cmd_report(name: str, do_notify: bool) -> None:
+    path = DATA_DIR / f"{name}.json"
+    if not path.exists():
+        print(f"{name}: no start marker, nothing to report")
+        return
+    marker = json.loads(path.read_text(encoding="utf-8"))
+    now = time.time()
+    if not 0 < now - marker["ts"] <= 12 * 3600:
+        notify("info", f"{name}: marca invalida", "Repetir desde el inicio.", do_notify)
+        return
+    pm = read_pm()
+    m = measure(name, marker["ts"], now)
+    delta = validate_day(name, m, marker.get("pm"), pm)
+    level, title, text = verdict(name, m, delta, pm)
+    if do_notify:
+        log({"test": name, "start": marker["ts"], "end": now, "measure": m,
+             "pm_delta": delta, "pm": pm, "level": level})
+    notify(level, title, text + " Ya puedes enchufarme.", do_notify)
+    if do_notify:
+        path.unlink()
+
+
+def cmd_night(do_notify: bool) -> None:
+    today = datetime.now(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    t0, t1 = today.timestamp(), (today + timedelta(hours=8)).timestamp()
+    m = measure("night", t0, t1)
+    level, title, text = verdict("night", m, None, None)
+    if do_notify:
+        log({"test": "night", "start": t0, "end": t1, "measure": m, "level": level})
+    notify(level, title, text, do_notify)
+
+
+def cmd_status() -> None:
+    pm = read_pm()
+    if not pm:
+        print("minivaldo unreachable (Night Mode, off or out of the tailnet)")
+        sys.exit(1)
+    if pm.get("uptime_us") and "auto_sleep_us" in pm and "night_sleep_us" in pm:
+        pm["sleep_pct_since_boot"] = round(100 * (pm["auto_sleep_us"] + pm["night_sleep_us"]) / pm["uptime_us"], 1)
+    print(json.dumps(pm, indent=2))
+
+
+# Observations are snapshots, not a reconstruction of sub-30-second events.
+# Counts survive between samples. Never attribute the entire interval to a
+# short dictation as actual microphone time.
+PRESS, TILT, REACTION, FROZEN, ECO, OTA, RECORDING, NIGHT, LONG_ON, FACE_DOWN, STALE = (
+    1 << i for i in range(11))
+MOODS = ("idle", "connecting", "offline", "qr", "working", "question", "done", "error", "notify", "menu")
+MODES = ("awake", "work_dim", "sleep", "menu")
+SYMBOLS = Path.home() / ".local/state/buddy-os/symbols"
+
+
+def describe(r):
+    def label(labels, value):
+        return labels[value] if 0 <= value < len(labels) else "unknown"
+
+    return dict(time=datetime.fromtimestamp(r["ts"], TZ).isoformat(timespec="seconds"),
+                boot=r["boot_id"], seq=r["seq"], pct=r["pct"], brightness=r["bri"],
+                mode=label(MODES, r["mode"]), mood=label(MOODS, r["mood"]),
+                signals=[name for i, name in enumerate(("press", "tilt", "reaction", "frozen",
+                         "eco", "ota", "recording", "night", "long_on", "face_down", "stale_ui"))
+                         if r["obs"] & (1 << i)],
+                last_wake=[name for i, name in enumerate(("touch", "motion", "t3", "power", "ota"))
+                           if r["wake"] & (1 << i)],
+                **{k: r[k] for k in ("lit_s", "idle_s", "touch_s", "motion_s", "free_kb",
+                                      "min_kb", "wake_count", "recordings", "t3_events")})
+
+
+def classify(a, b):
+    if a["obs"] & RECORDING or b["recordings"] > a["recordings"]:
+        return "dictado"
+    if (a["obs"] & NIGHT and a["flags"] & BF_SCREEN_OFF
+            and not a["flags"] & (BF_WIFI | BF_TS)):
+        return "noche"
+    dt = b["uptime_s"] - a["uptime_s"]
+    # Before the first input, both ages equal uptime. The first sample
+    # often predates radio connection and cannot identify user activity.
+    recent = min(a["touch_s"], a["motion_s"]) < min(30, a["uptime_s"])
+    if (a["obs"] & PRESS or min(b["touch_s"], b["motion_s"]) < dt
+            or (not a["flags"] & BF_SCREEN_OFF and recent)):
+        return "interaccion"
+    if not a["flags"] & (BF_WIFI | BF_SCREEN_OFF) and a["seq"] == 0:
+        return "arranque"
+    if a["flags"] & BF_BUSY:
+        return "trabajo"
+    if a["flags"] & BF_SCREEN_OFF:
+        return "reposo" if a["flags"] & (BF_WIFI | BF_TS) == BF_WIFI | BF_TS else "sin_red"
+    return "pantalla"
+
+
+def passive(start, end):
+    with closing(sqlite3.connect(DB.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        rows = db.execute("""SELECT s.*,o.*,b.fw FROM samples s JOIN observations o USING(boot_id,seq)
+                           JOIN boots b USING(boot_id) WHERE ts BETWEEN ? AND ? ORDER BY ts""",
+                          (start, end)).fetchall()
+        crashes = db.execute("SELECT count(*) FROM crashes WHERE received BETWEEN ? AND ?",
+                             (start, end)).fetchone()[0]
+    result = dict(samples=len(rows), crashes=crashes, intervals_s={}, recordings=0, wakes=0,
+                  long_on=[], stable=[], longest_idle_s=0)
+    if not rows:
+        return result
+    result["latest"] = describe(rows[-1])
+    asleep_ms = tracked_s = 0
+    prev = None
+    run = []
+    previous_kind = None
+
+    def sample(r):
+        return Sample(r["ts"], r["pct"], r["vbat_mv"], r["rssi"], r["flags"], r["boot_id"], r["fw"])
+
+    def finish():
+        if len(run) >= 2:
+            result["longest_idle_s"] = max(result["longest_idle_s"], round(run[-1].ts - run[0].ts))
+            m = fit(run)
+            if "invalid" not in m:
+                result["stable"].append(dict(m, kind=previous_kind))
+        run.clear()
+
+    for r in rows:
+        s = sample(r)
+        linked = (prev is not None and r["seq"] == prev["seq"] + 1 and
+                  continuous(sample(prev), s) and 0 < r["uptime_s"] - prev["uptime_s"] <= 360)
+        if r["obs"] & LONG_ON and (not linked or not prev["obs"] & LONG_ON or r["lit_s"] < prev["lit_s"]):
+            result["long_on"].append(describe(r))
+        if not linked or not on_battery(s) or not on_battery(sample(prev)):
+            finish()
+        else:
+            kind = classify(prev, r)
+            seconds = r["uptime_s"] - prev["uptime_s"]
+            result["intervals_s"][kind] = result["intervals_s"].get(kind, 0) + seconds
+            sleep_delta = (r["sleep_ms"] - prev["sleep_ms"]) & 0xffffffff
+            if 0xffffffff not in (r["sleep_ms"], prev["sleep_ms"]) and sleep_delta <= (seconds + 1)*1000:
+                asleep_ms += min(sleep_delta, seconds * 1000)
+                tracked_s += seconds
+            result["recordings"] += max(0, r["recordings"] - prev["recordings"])
+            result["wakes"] += max(0, r["wake_count"] - prev["wake_count"])
+            night = kind == "noche"
+            clean = (kind in ("reposo", "noche") and eligible(sample(prev), night) and eligible(s, night)
+                     and r["wake_count"] == prev["wake_count"] and r["t3_events"] == prev["t3_events"]
+                     and not r["obs"] & RECORDING and (not night or r["obs"] & NIGHT))
+            if not clean or previous_kind != kind:
+                finish()
+            if clean:
+                if not run:
+                    run.append(sample(prev))
+                run.append(s)
+            previous_kind = kind
+        prev = r
+    finish()
+    if tracked_s:
+        result["sleep_pct"] = round(asleep_ms / (10 * tracked_s), 1)
+        result["sleep_tracked_s"] = tracked_s
+    return result
+
+
+def decode_crashes():
+    import hashlib
+
+    with closing(sqlite3.connect(DB.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        rows = db.execute("SELECT * FROM crashes ORDER BY received DESC LIMIT 10").fetchall()
+    results = []
+    bins = sorted((Path.home() / ".espressif/tools/xtensa-esp-elf").glob("*/xtensa-esp-elf/bin/xtensa-esp32s3-elf-addr2line"))
+    for row in rows:
+        item = dict(row)
+        item["trace"] = json.loads(item["trace"])
+        item["history"] = json.loads(item["history"])
+        results.append(item)
+        # Only local, matching symbols. Never use untrusted filenames from the network.
+        elf = next((p for p in SYMBOLS.glob("*/buddy_os.elf")
+                    if hashlib.sha256(p.read_bytes()).hexdigest()[:32] == item["elf"]), None)
+        if elf and bins:
+            pcs = [hex(pc) for pc in [item["pc"], *item["trace"]]]
+            item["lines"] = subprocess.check_output(
+                [bins[-1], "-aipfC", "-e", elf, *pcs], text=True, timeout=15).splitlines()
+    return results
+
+
+def cmd_passive(send):
+    now = time.time()
+    m = passive(now - 86400, now)
+    print(json.dumps(m, indent=2))
+    if not send:
+        return
+    log(dict(test="passive", start=now - 86400, end=now, measure=m))
+    if not m["samples"]:
+        return
+    minutes = sum(m["intervals_s"].values()) // 60
+    details = [f'{minutes} min en bateria', f'{len(m["long_on"])} episodios de pantalla prolongada',
+               f'{m["crashes"]} fallos con traza']
+    for kind in ("noche", "reposo"):
+        best = max((run for run in m["stable"] if run["kind"] == kind),
+                   key=lambda run: run["hours"], default=None)
+        if best:
+            details.append(f'{kind} {best["hours"]:.1f} h a {best["rate_pct_h"]:.2f} %/h')
+    notify("error" if m["crashes"] else "info", "Bateria en 24 h", ". ".join(details) + ".", True)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("command", choices=["start", "report", "night", "status", "baseline", "passive", "crashes"])
+    ap.add_argument("name", nargs="?", choices=list(START_TEXT))
+    ap.add_argument("--no-notify", action="store_true")
+    ap.add_argument("--daily", action="store_true")
+    a = ap.parse_args()
+    if a.command in ("start", "report") and not a.name:
+        ap.error("start/report need a test name")
+    if a.command == "passive":
+        cmd_passive(a.daily and not a.no_notify)
+    elif a.command == "crashes":
+        print(json.dumps(decode_crashes(), indent=2))
+    elif a.command == "start":
+        cmd_start(a.name, not a.no_notify)
+    elif a.command == "report":
+        cmd_report(a.name, not a.no_notify)
+    elif a.command == "night":
+        cmd_night(not a.no_notify)
+    elif a.command == "baseline":
+        print(json.dumps(baseline(), indent=2))
+    else:
+        cmd_status()
+
+
+if __name__ == "__main__":
+    main()

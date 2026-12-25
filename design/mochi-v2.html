@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mochi · Variantes de personalidad para Minivaldo</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  body{
+    margin:0;
+    font-family:var(--font-sans,system-ui,-apple-system,sans-serif);
+    color:var(--foreground,#ece8e0);
+    line-height:1.45;
+  }
+  .controls{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px 12px;
+    margin-bottom:14px;
+  }
+  .group{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    align-items:center;
+  }
+  .btn{
+    appearance:none;
+    font:inherit;
+    font-size:13px;
+    font-weight:500;
+    padding:6px 12px;
+    border-radius:999px;
+    border:1px solid var(--border,rgba(255,255,255,.16));
+    background:var(--secondary,rgba(255,255,255,.06));
+    color:var(--foreground,#ece8e0);
+    cursor:pointer;
+    transition:background .15s ease,color .15s ease,border-color .15s ease,transform .1s ease;
+  }
+  .btn:hover{border-color:var(--ring,rgba(255,255,255,.35))}
+  .btn:active{transform:scale(.97)}
+  .btn:focus-visible,.screen:focus-visible{
+    outline:2px solid var(--ring,#8cd4e9);
+    outline-offset:2px;
+  }
+  .btn[aria-pressed="true"]{
+    background:var(--primary,#efe9dc);
+    color:var(--primary-foreground,#141413);
+    border-color:transparent;
+  }
+  .btn.subtle{
+    background:transparent;
+  }
+  .btn.subtle[aria-pressed="true"]{
+    background:var(--accent,rgba(255,255,255,.14));
+    color:var(--accent-foreground,var(--foreground,#ece8e0));
+    border-color:var(--ring,rgba(255,255,255,.35));
+  }
+  .grid{
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:16px 14px;
+  }
+  figure{
+    margin:0;
+    min-width:0;
+  }
+  .screen{
+    appearance:none;
+    display:block;
+    width:100%;
+    aspect-ratio:1;
+    padding:0;
+    border:1px solid var(--border,rgba(255,255,255,.16));
+    border-radius:16%;
+    overflow:hidden;
+    background:#000;
+    cursor:pointer;
+    touch-action:none;
+    position:relative;
+    box-shadow:0 6px 20px rgba(0,0,0,.28);
+  }
+  canvas{
+    display:block;
+    width:100%;
+    height:100%;
+  }
+  figcaption{
+    margin-top:8px;
+    padding:0 2px;
+  }
+  .meta{
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    gap:8px;
+  }
+  .name{
+    font-size:14px;
+    font-weight:600;
+    letter-spacing:-.01em;
+  }
+  .apl{
+    font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);
+    font-size:11px;
+    color:var(--muted-foreground,#9d9a92);
+    white-space:nowrap;
+  }
+  .desc{
+    margin:2px 0 0;
+    font-size:12.5px;
+    line-height:1.38;
+    color:var(--muted-foreground,#a7a39b);
+  }
+  .hint{
+    margin:12px 0 0;
+    font-size:12px;
+    color:var(--muted-foreground,#9d9a92);
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:space-between;
+    gap:6px 12px;
+  }
+  @media(max-width:560px){
+    .grid{
+      grid-template-columns:repeat(2,minmax(0,1fr));
+      gap:14px 10px;
+    }
+    .btn{font-size:12px;padding:5px 10px}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="controls">
+    <div class="group" role="group" aria-label="Estado de Minivaldo">
+      <button class="btn" data-mode="idle" aria-pressed="true">Reposo</button>
+      <button class="btn" data-mode="hello" aria-pressed="false">Saludar</button>
+      <button class="btn" data-mode="listen" aria-pressed="false">Escuchar</button>
+      <button class="btn" data-mode="offline" aria-pressed="false">Sin Wi-Fi</button>
+      <button class="btn" data-mode="sleep" aria-pressed="false">Sueño</button>
+    </div>
+    <div class="group" role="group" aria-label="Opciones">
+      <button class="btn subtle" id="toggle-hud" aria-pressed="false">Capa OS</button>
+      <button class="btn subtle" id="toggle-pause" aria-pressed="false">Pausar</button>
+    </div>
+  </div>
+  <div class="grid" id="grid"></div>
+  <p class="hint">
+    <span>Toca o arrastra el dedo dentro de cualquier pantalla para mover su mirada.</span>
+    <span>Panel simulado 480 × 480 AMOLED · fondo #000 puro.</span>
+  </p>
+</div>
+<script>
+(() => {
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+  const bell = (t, mid, w) => Math.exp(-(((t - mid) / w) ** 2));
+
+  const variants = [
+    {
+      id: 'dango',
+      name: 'Dango',
+      desc: 'Elástico con rebote suave y rubor sutil al saludar.',
+      top: '#fff6e3',
+      bot: '#e8d4b6',
+      offlineTop: '#ffd9b8',
+      offlineBot: '#d9a47c',
+      accent: '#e98f80',
+      hud: '#5b5449',
+      hudAlert: '#d98c64',
+      gap: 72,
+      stiff: 150,
+      damp: 13,
+      phaseOffset: 0.2
+    },
+    {
+      id: 'pebble',
+      name: 'Pebble',
+      desc: 'Piedritas táctiles con giro 3D hacia tu dedo.',
+      top: '#f4f0e6',
+      bot: '#d8d0bf',
+      offlineTop: '#f3d1b0',
+      offlineBot: '#c99c72',
+      accent: '#98c7b3',
+      hud: '#585650',
+      hudAlert: '#e09668',
+      gap: 82,
+      stiff: 115,
+      damp: 16,
+      phaseOffset: 1.1
+    },
+    {
+      id: 'tinta',
+      name: 'Tinta',
+      desc: 'Trazo orgánico que inclina la cabeza al escucharte.',
+      top: '#faf3e4',
+      bot: '#e0d0b8',
+      offlineTop: '#f5cfa8',
+      offlineBot: '#cc976c',
+      accent: '#e2c08d',
+      hud: '#5a5348',
+      hudAlert: '#de8e62',
+      gap: 74,
+      stiff: 105,
+      damp: 14,
+      phaseOffset: 2.0
+    },
+    {
+      id: 'chispita',
+      name: 'Chispita',
+      desc: 'Recortes de párpado negro y guiño juguetón.',
+      top: '#fff2ca',
+      bot: '#ebd09a',
+      offlineTop: '#f7bc88',
+      offlineBot: '#cf8756',
+      accent: '#f0b86e',
+      hud: '#5e5645',
+      hudAlert: '#e5925d',
+      gap: 84,
+      stiff: 165,
+      damp: 14,
+      phaseOffset: 2.7
+    },
+    {
+      id: 'kumo',
+      name: 'Kumo',
+      desc: 'Nube ancha y serena; respira despacio y sonríe amplio.',
+      top: '#f8f1e4',
+      bot: '#ddd2bf',
+      offlineTop: '#f2cfb0',
+      offlineBot: '#c49774',
+      accent: '#b8d1c2',
+      hud: '#56524b',
+      hudAlert: '#d98f66',
+      gap: 82,
+      stiff: 85,
+      damp: 15,
+      phaseOffset: 5.0
+    },
+    {
+      id: 'brasa',
+      name: 'Brasa',
+      desc: 'Nocturno cálido color durazno; mínimo consumo OLED.',
+      top: '#f6c8a6',
+      bot: '#c9855f',
+      offlineTop: '#ee9b74',
+      offlineBot: '#a95f3f',
+      accent: '#e09268',
+      hud: '#5e4538',
+      hudAlert: '#e0865c',
+      gap: 72,
+      stiff: 90,
+      damp: 16,
+      phaseOffset: 5.6
+    }
+  ];
+
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let mode = 'idle';
+  let modeTime = 0;
+  let showHud = false;
+  let paused = reduced;
+  let nowTime = 0;
+  let lastFrame = 0;
+  let rafId = 0;
+  let lastAplCheck = -10;
+
+  // Offscreen canvas for true OLED brightness (APL) sampling
+  const probeCanvas = document.createElement('canvas');
+  probeCanvas.width = 48;
+  probeCanvas.height = 48;
+  const probeCtx = probeCanvas.getContext('2d', { willReadFrequently: true });
+
+  const grid = document.getElementById('grid');
+
+  const states = variants.map((v, idx) => {
+    const fig = document.createElement('figure');
+    fig.innerHTML =
+      '<button class="screen" type="button">' +
+        '<canvas width="480" height="480"></canvas>' +
+      '</button>' +
+      '<figcaption>' +
+        '<div class="meta"><span class="name"></span><span class="apl">OLED --%</span></div>' +
+        '<p class="desc"></p>' +
+      '</figcaption>';
+    fig.querySelector('.name').textContent = v.name;
+    fig.querySelector('.desc').textContent = v.desc;
+    const btn = fig.querySelector('.screen');
+    btn.setAttribute('aria-label', 'Interactuar con Mochi ' + v.name);
+    const canvas = fig.querySelector('canvas');
+    const ctx = canvas.getContext('2d');
+    const aplEl = fig.querySelector('.apl');
+    grid.appendChild(fig);
+
+    const s = {
+      v,
+      idx,
+      canvas,
+      ctx,
+      aplEl,
+      // Smooth gaze spring
+      gx: 0, gy: 0, vx: 0, vy: 0,
+      // Pointer tracking
+      pointerDown: false,
+      tx: 0, ty: 0,
+      touchUntil: -10,
+      tapPop: 0,
+      // Mode blend weights
+      wHello: 0, wListen: 0, wOffline: 0, wSleep: 0
+    };
+
+    const setPointer = (e, boost) => {
+      const r = btn.getBoundingClientRect();
+      const nx = clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1, 1);
+      const ny = clamp(((e.clientY - r.top) / r.height) * 2 - 1, -1, 1);
+      s.tx = nx;
+      s.ty = ny;
+      s.touchUntil = nowTime + 2.0;
+      if (boost) {
+        s.tapPop = 1;
+        s.vy -= 1.8;
+      }
+      if (paused) {
+        s.gx = nx;
+        s.gy = ny;
+        drawFace(s);
+        updateApl(s);
+      }
+    };
+
+    btn.addEventListener('pointerdown', e => {
+      s.pointerDown = true;
+      btn.setPointerCapture(e.pointerId);
+      setPointer(e, true);
+    });
+    btn.addEventListener('pointermove', e => {
+      if (s.pointerDown) setPointer(e, false);
+    });
+    const release = () => { s.pointerDown = false; };
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        s.tx = 0;
+        s.ty = -0.55;
+        s.touchUntil = nowTime + 1.8;
+        s.tapPop = 1;
+        if (paused) { drawFace(s); }
+      }
+    });
+
+    return s;
+  });
+
+  function updateApl(s) {
+    probeCtx.drawImage(s.canvas, 0, 0, 48, 48);
+    const data = probeCtx.getImageData(0, 0, 48, 48).data;
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      // Approximate OLED luminance power (weighted R/G/B)
+      sum += (data[i] * 0.28 + data[i + 1] * 0.42 + data[i + 2] * 0.30) / 255;
+    }
+    const pct = (sum / (48 * 48)) * 100;
+    s.aplEl.textContent = 'OLED ' + pct.toFixed(1) + '%';
+  }
+
+  function makeGrad(ctx, h, topCol, botCol, alpha) {
+    const g = ctx.createLinearGradient(0, -h, 0, h);
+    g.addColorStop(0, topCol);
+    g.addColorStop(1, botCol);
+    ctx.globalAlpha = alpha;
+    return g;
+  }
+
+  // Smooth superellipse / squircle path
+  function squirclePath(ctx, rx, ry, n) {
+    ctx.beginPath();
+    const steps = 40;
+    for (let i = 0; i <= steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const x = Math.sign(ca) * rx * Math.pow(Math.abs(ca), 2 / n);
+      const y = Math.sign(sa) * ry * Math.pow(Math.abs(sa), 2 / n);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+
+  // Soft Mochi bean/smile shape (continuous morph from oval to crescent)
+  function mochiBeanPath(ctx, w, h, smile, upperPinch) {
+    const u = upperPinch || 1;
+    ctx.beginPath();
+    ctx.moveTo(-w, 0);
+    ctx.bezierCurveTo(-w, -h * u * 1.30, w, -h * 1.30, w, 0);
+    ctx.bezierCurveTo(
+      w, h * (1.30 - 2.35 * smile),
+      -w, h * (1.30 - 2.35 * smile),
+      -w, 0
+    );
+    ctx.closePath();
+  }
+
+  // Organic calligraphy teardrop path (smooth rounded taper, full soft base)
+  function tintaPath(ctx, w, h, smile, side) {
+    const lean = -side * w * 0.24;
+    ctx.beginPath();
+    ctx.moveTo(lean - w * 0.34, -h * 0.88);
+    ctx.bezierCurveTo(
+      lean - w * 0.08, -h * 1.12,
+      lean + w * 0.30, -h * 1.12,
+      lean + w * 0.44, -h * 0.84
+    );
+    ctx.bezierCurveTo(
+      w * 0.96, -h * 0.22,
+      w * 1.06, h * 0.34,
+      w * 0.82, h * 0.68
+    );
+    ctx.bezierCurveTo(
+      w * 0.48, h * (1.16 - 2.15 * smile),
+      -w * 0.48, h * (1.16 - 2.15 * smile),
+      -w * 0.82, h * 0.68
+    );
+    ctx.bezierCurveTo(
+      -w * 1.06, h * 0.34,
+      -w * 0.92, -h * 0.28,
+      lean - w * 0.34, -h * 0.88
+    );
+    ctx.closePath();
+  }
+
+  function drawHud(ctx, s, wOffline, wSleep, wListen) {
+    if (!showHud) return;
+    const v = s.v;
+    const dim = 1 - 0.45 * wSleep;
+    ctx.save();
+    ctx.globalAlpha = dim;
+
+    // Tiny top-center network dot + battery whisper
+    const dotCol = wOffline > 0.4 ? v.hudAlert : (wListen > 0.4 ? v.top : v.accent);
+    const pulse = wOffline > 0.4 || wListen > 0.4 ? 0.55 + 0.45 * Math.sin(nowTime * 4.5) : 0.85;
+    ctx.fillStyle = dotCol;
+    ctx.globalAlpha = dim * pulse;
+    ctx.beginPath();
+    ctx.arc(240, 52, wListen > 0.4 ? 5.5 : 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Whispered clock & minimal status at bottom edge (AMOLED friendly low luminance)
+    ctx.globalAlpha = dim;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = '500 22px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = wOffline > 0.4 ? v.hudAlert : v.hud;
+    const label = wOffline > 0.4
+      ? 'sin wi-fi'
+      : wListen > 0.4
+        ? 'escuchando'
+        : wSleep > 0.5
+          ? '07:42'
+          : '07:42  ·  68%';
+    ctx.fillText(label, 240, 434);
+    ctx.restore();
+  }
+
+  function stepState(s, dt) {
+    const v = s.v;
+    const t = nowTime + v.phaseOffset;
+
+    // Mode targets
+    const tHello = mode === 'hello' ? 1 : 0;
+    const tListen = mode === 'listen' ? 1 : 0;
+    const tOffline = mode === 'offline' ? 1 : 0;
+    const tSleep = mode === 'sleep' ? 1 : 0;
+
+    const rate = clamp(dt * 7.5, 0, 1);
+    s.wHello = lerp(s.wHello, tHello, rate);
+    s.wListen = lerp(s.wListen, tListen, rate);
+    s.wOffline = lerp(s.wOffline, tOffline, rate);
+    s.wSleep = lerp(s.wSleep, tSleep, rate);
+    s.tapPop = Math.max(0, s.tapPop - dt * 3.2);
+
+    // Autonomous organic gaze when not touched
+    const phase = t % 7.4;
+    let targetX = 0;
+    let targetY = 0;
+
+    if (nowTime < s.touchUntil || s.pointerDown) {
+      targetX = s.tx;
+      targetY = s.ty;
+    } else if (s.wOffline > 0.4) {
+      // Searching side-to-side for Wi-Fi
+      targetX = Math.sin(nowTime * 1.55 + s.idx) * 0.42;
+      targetY = -0.18 + Math.cos(nowTime * 1.1) * 0.08;
+    } else if (s.wListen > 0.4) {
+      targetX = Math.sin(nowTime * 0.9 + s.idx) * 0.08;
+      targetY = -0.12;
+    } else if (s.wSleep > 0.5) {
+      targetX = 0;
+      targetY = 0.25;
+    } else if (s.wHello > 0.4) {
+      targetX = 0;
+      targetY = -0.16;
+    } else {
+      // Subtle natural idle glances
+      const g1 = smooth((phase - 1.1) / 0.35) - smooth((phase - 2.6) / 0.45);
+      const g2 = smooth((phase - 4.7) / 0.35) - smooth((phase - 5.9) / 0.45);
+      targetX = g1 * 0.38 - g2 * 0.28;
+      targetY = g1 * -0.12 + g2 * 0.10;
+    }
+
+    // Spring physics for gaze
+    const ax = (targetX - s.gx) * v.stiff - s.vx * v.damp;
+    const ay = (targetY - s.gy) * v.stiff - s.vy * v.damp;
+    s.vx += ax * dt;
+    s.vy += ay * dt;
+    s.gx += s.vx * dt;
+    s.gy += s.vy * dt;
+  }
+
+  function drawFace(s) {
+    const { ctx, v } = s;
+    const t = nowTime + v.phaseOffset;
+    const mt = nowTime - modeTime;
+    const wHello = s.wHello, wListen = s.wListen, wOffline = s.wOffline, wSleep = s.wSleep;
+
+    // Pure AMOLED black background
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, 480, 480);
+
+    const phase = t % 6.2;
+    const breath = Math.sin(t * 1.65);
+    const pop = Math.sin(s.tapPop * Math.PI);
+
+    // Subtle whole-face tilt for expressive variants
+    let headTilt = 0;
+    if (v.id === 'tinta') {
+      headTilt = s.gx * 0.07 + wListen * 0.11 - wOffline * 0.14;
+    } else if (v.id === 'dango') {
+      headTilt = s.gx * 0.04 + wOffline * 0.08;
+    } else if (v.id === 'chispita') {
+      headTilt = wOffline * -0.07 + wHello * 0.04;
+    }
+
+    // Color temperature smoothly shifts warmer/amber on offline
+    const useOff = wOffline > 0.5;
+    const colTop = useOff ? v.offlineTop : v.top;
+    const colBot = useOff ? v.offlineBot : v.bot;
+    const baseAlpha = v.id === 'brasa'
+      ? lerp(0.92, 0.44, wSleep)
+      : lerp(1.0, 0.56, wSleep);
+
+    ctx.save();
+    ctx.translate(240, 240);
+    ctx.rotate(headTilt);
+
+    // Optional blush for Dango (faint warm hint at rest, blooms when greeting)
+    if (v.id === 'dango' && wSleep < 0.8) {
+      ctx.save();
+      const blushAlpha = (0.13 + wHello * 0.28) * (1 - wSleep) * (1 - 0.5 * wOffline);
+      ctx.globalAlpha = blushAlpha;
+      ctx.fillStyle = v.accent;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(side * 122 + s.gx * 24, 52 + s.gy * 16 - wHello * 10, 23 + wHello * 4, 12 + wHello * 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Optional subtle listening indicator dots for Pebble / Brasa in offline/listen
+    if (v.id === 'brasa' && wOffline > 0.15) {
+      ctx.save();
+      ctx.globalAlpha = wOffline * (0.45 + 0.45 * Math.sin(nowTime * 4));
+      ctx.fillStyle = v.accent;
+      ctx.beginPath();
+      ctx.arc(s.gx * 16, 76 + s.gy * 12, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (const side of [-1, 1]) {
+      // Blink timing per variant
+      let blink = bell(phase, 4.1, v.id === 'kumo' || v.id === 'brasa' ? 0.17 : 0.105);
+      if (v.id === 'tinta') {
+        blink = Math.max(blink, bell(phase, 4.46, 0.095));
+      }
+      if (v.id === 'chispita' && side === 1) {
+        // 35ms organic stagger
+        blink = bell(phase, 4.14, 0.105);
+      }
+      // Playful wink on Chispita when greeting
+      const wink = (v.id === 'chispita' && side === 1 && wHello > 0.2)
+        ? bell(mt % 3.2, 0.55, 0.24) * wHello
+        : 0;
+
+      // Base dimensions per variant
+      let rx = 38, ry = 50, tilt = 0;
+      if (v.id === 'dango') {
+        rx = 42; ry = 46; tilt = -0.06;
+      } else if (v.id === 'pebble') {
+        rx = 46; ry = 50; tilt = -0.03;
+      } else if (v.id === 'tinta') {
+        rx = 34; ry = 60; tilt = -0.22;
+      } else if (v.id === 'chispita') {
+        rx = 50; ry = 46; tilt = -0.05;
+      } else if (v.id === 'kumo') {
+        rx = 57; ry = 33; tilt = -0.06;
+      } else if (v.id === 'brasa') {
+        rx = 42; ry = 30; tilt = -0.05;
+      }
+
+      // Per-mode expression tuning
+      let sx = 1, sy = 1, dx = 0, dy = 0, smile = 0;
+
+      // Breathing & tap bounce
+      const bScale = (v.id === 'kumo' ? 0.045 : 0.022) * breath;
+      sx += bScale + pop * 0.09;
+      sy += bScale + pop * 0.11;
+
+      // Hello
+      if (wHello > 0.01) {
+        const bounce = Math.sin(clamp(mt * 5.2, 0, Math.PI)) * (v.id === 'dango' ? 14 : 7) * wHello;
+        dy -= bounce + wHello * 8;
+        if (v.id === 'kumo') {
+          smile = Math.max(smile, wHello * 0.96);
+          sx += wHello * 0.08;
+        } else if (v.id === 'dango') {
+          smile = Math.max(smile, wHello * 0.92);
+          sx += wHello * 0.10;
+        } else if (v.id === 'tinta') {
+          smile = Math.max(smile, wHello * 0.95);
+        } else if (v.id === 'brasa') {
+          smile = Math.max(smile, wHello * 0.88);
+          sx += wHello * 0.06;
+        } else {
+          smile = Math.max(smile, wHello * 0.85);
+        }
+      }
+
+      // Listen (attentive!)
+      if (wListen > 0.01) {
+        const bob = Math.sin(nowTime * 4.2 + (side === 1 ? 0.45 : 0)) * 5 * wListen;
+        dy += bob - wListen * 6;
+        if (v.id === 'kumo') {
+          sy += wListen * 0.34;
+          sx -= wListen * 0.07;
+        } else if (v.id === 'pebble') {
+          sy -= wListen * 0.18;
+          sx += wListen * (0.14 + 0.05 * Math.sin(nowTime * 5.5));
+        } else if (v.id === 'brasa') {
+          sy += wListen * 0.28;
+        } else {
+          sy += wListen * 0.14;
+          dx -= side * 5 * wListen;
+        }
+      }
+
+      // Offline (puzzled / uneven)
+      if (wOffline > 0.01) {
+        if (side === -1) {
+          sx *= lerp(1, 0.82, wOffline);
+          sy *= lerp(1, 0.72, wOffline);
+          dy += 8 * wOffline;
+          tilt += 0.18 * wOffline;
+        } else {
+          sx *= lerp(1, 1.09, wOffline);
+          sy *= lerp(1, 1.12, wOffline);
+          dy -= 10 * wOffline;
+          tilt -= 0.14 * wOffline;
+        }
+      }
+
+      // Sleep
+      let open = (1 - blink * (1 - 0.7 * wSleep)) * (1 - 0.88 * wink);
+      if (wSleep > 0.01) {
+        const sleepOpen = v.id === 'brasa' ? 0.11 : 0.16;
+        open *= lerp(1, sleepOpen, wSleep);
+        dy += 18 * wSleep;
+        sx += 0.10 * wSleep;
+      }
+      open = Math.max(0.055, open);
+
+      // 3D head-turn parallax (strongest on Pebble, subtle on others)
+      const pStrength = v.id === 'pebble' ? 0.16 : 0.055;
+      const depthScale = 1 + side * s.gx * pStrength;
+      const depthShiftX = s.gx * (v.id === 'pebble' ? 38 : 30) - side * Math.abs(s.gx) * (v.id === 'pebble' ? 9 : 3);
+      const depthShiftY = s.gy * (v.id === 'pebble' ? 28 : 22);
+
+      const ex = side * v.gap + depthShiftX + dx;
+      const ey = depthShiftY + dy;
+
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(side * tilt);
+      // Squash & stretch on blink
+      const blinkStretchX = 1 + 0.10 * (1 - open);
+      ctx.scale(sx * depthScale * blinkStretchX, sy * open * (0.94 + 0.06 * depthScale));
+
+      const grad = makeGrad(ctx, ry, colTop, colBot, baseAlpha);
+      ctx.fillStyle = grad;
+
+      if (v.id === 'pebble') {
+        if (smile > 0.15) {
+          mochiBeanPath(ctx, rx, ry, smile, 1.02);
+        } else {
+          // Superellipse (squircle n=3.2)
+          squirclePath(ctx, rx, ry, 3.2);
+        }
+        ctx.fill();
+      } else if (v.id === 'tinta') {
+        tintaPath(ctx, rx, ry, smile, side);
+        ctx.fill();
+      } else if (v.id === 'chispita') {
+        // Draw full Mochi oval, then sculpt crisp pure-black eyelid cutouts (unclipped for zero AA fringe)
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#000';
+        // Friendly subtle cheek cutout even at rest, deepens into joyful crescent on greet
+        const chispSmile = Math.max(0.22 * (1 - wOffline) * (1 - wSleep), smile);
+        if (chispSmile > 0.04) {
+          ctx.beginPath();
+          ctx.ellipse(0, ry * (1.58 - chispSmile * 0.96), rx * 1.18, ry * 0.98, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Offline angled eyebrow cutout
+        if (wOffline > 0.05) {
+          ctx.save();
+          ctx.rotate(side * -0.22 * wOffline);
+          ctx.fillRect(-rx * 1.25, -ry * 1.45, rx * 2.5, ry * (0.62 + (side === -1 ? 0.22 : 0.04)) * wOffline);
+          ctx.restore();
+        }
+        // Listen subtle focused upper trim
+        if (wListen > 0.05) {
+          ctx.fillRect(-rx * 1.25, -ry * 1.35, rx * 2.5, ry * 0.36 * wListen);
+        }
+      } else if (v.id === 'brasa') {
+        // Cozy ember crescent / half-moon Mochi
+        const baseCurve = 0.28 + 0.58 * smile - 0.24 * wListen;
+        mochiBeanPath(ctx, rx, ry, clamp(baseCurve, 0, 0.95), 0.95);
+        ctx.fill();
+      } else {
+        // Dango & Kumo
+        mochiBeanPath(ctx, rx, ry, smile, v.id === 'dango' ? 1.04 : 0.96);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+    drawHud(ctx, s, wOffline, wSleep, wListen);
+  }
+
+  function tick(ts) {
+    const dt = lastFrame ? Math.min(0.05, (ts - lastFrame) / 1000) : 0.016;
+    lastFrame = ts;
+    if (!paused) {
+      nowTime += dt;
+      for (const s of states) {
+        stepState(s, dt);
+        drawFace(s);
+      }
+      if (nowTime - lastAplCheck > 0.45) {
+        lastAplCheck = nowTime;
+        states.forEach(updateApl);
+      }
+    }
+    if (!paused && !document.hidden) {
+      rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  function syncLoop() {
+    cancelAnimationFrame(rafId);
+    lastFrame = 0;
+    const pauseBtn = document.getElementById('toggle-pause');
+    pauseBtn.textContent = paused ? 'Reanudar' : 'Pausar';
+    pauseBtn.setAttribute('aria-pressed', String(paused));
+    if (!paused && !document.hidden) {
+      rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  // Mode buttons
+  document.querySelectorAll('[data-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      mode = btn.dataset.mode;
+      modeTime = nowTime;
+      document.querySelectorAll('[data-mode]').forEach(b => {
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
+      if (paused) {
+        // Snap immediately when paused so user can inspect static pose
+        for (const s of states) {
+          s.wHello = mode === 'hello' ? 1 : 0;
+          s.wListen = mode === 'listen' ? 1 : 0;
+          s.wOffline = mode === 'offline' ? 1 : 0;
+          s.wSleep = mode === 'sleep' ? 1 : 0;
+          drawFace(s);
+          updateApl(s);
+        }
+      }
+    });
+  });
+
+  // HUD toggle
+  const hudBtn = document.getElementById('toggle-hud');
+  hudBtn.addEventListener('click', () => {
+    showHud = !showHud;
+    hudBtn.setAttribute('aria-pressed', String(showHud));
+    states.forEach(s => { drawFace(s); updateApl(s); });
+  });
+
+  // Pause toggle
+  document.getElementById('toggle-pause').addEventListener('click', () => {
+    paused = !paused;
+    syncLoop();
+  });
+
+  document.addEventListener('visibilitychange', syncLoop);
+
+  // Initial synchronous render so first paint is crisp
+  states.forEach(s => {
+    stepState(s, 0.016);
+    drawFace(s);
+    updateApl(s);
+  });
+  syncLoop();
+})();
+</script>
+</body>
+</html>

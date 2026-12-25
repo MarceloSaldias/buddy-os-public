@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""buddy-notify: send a notification to minivaldo (BuddyOS) through the osvaldo companion.
+
+  buddy-notify "Respaldo listo"                         # info
+  buddy-notify -l ok "Build listo" "buddy_os.bin 2.1 MB"
+  buddy-notify -l error -s "Disco casi lleno"           # no sound
+  buddy-notify -- make build                            # run a command, notify when it ends
+  buddy-notify -t "Tests" -- pytest -q                  # same, with a custom title
+
+minivaldo chimes (unless --silent), Pebble shows the title for a moment and the notification
+stays in PENDIENTES until dismissed on the device (max 6, removed after 24 h).
+
+Token: $BUDDY_NOTIFY_TOKEN or ~/.config/buddy-ota/notify-token (created by the companion
+server on osvaldo; copy it to other machines to notify from there).
+Server: $BUDDY_NOTIFY_URL or https://ota.example.com (tailnet only).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shlex
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+DEFAULT_URL = "https://ota.example.com"
+DEFAULT_TOKEN_FILE = os.path.expanduser("~/.config/buddy-ota/notify-token")
+
+
+def load_token() -> str:
+    token = os.environ.get("BUDDY_NOTIFY_TOKEN", "").strip()
+    if token:
+        return token
+    try:
+        with open(os.environ.get("BUDDY_NOTIFY_TOKEN_FILE") or DEFAULT_TOKEN_FILE, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def send(title: str, text: str, level: str, source: str, silent: bool, url: str, token: str) -> bool:
+    body = json.dumps(
+        {"title": title, "text": text, "level": level, "source": source, "silent": silent}
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        url.rstrip("/") + "/api/notify",
+        data=body,
+        method="POST",
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return resp.status == 200
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:200]
+        sys.stderr.write(f"buddy-notify: HTTP {exc.code} {detail}\n")
+    except (urllib.error.URLError, OSError) as exc:
+        sys.stderr.write(f"buddy-notify: could not reach {url}: {exc}\n")
+    return False
+
+
+def fmt_duration(seconds: float) -> str:
+    s = int(round(seconds))
+    if s < 60:
+        return f"{s}s"
+    m, s = divmod(s, 60)
+    if m < 60:
+        return f"{m}m{s:02d}s"
+    h, m = divmod(m, 60)
+    return f"{h}h{m:02d}m"
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    command: list[str] = []
+    if "--" in argv:
+        i = argv.index("--")
+        argv, command = argv[:i], argv[i + 1:]
+
+    p = argparse.ArgumentParser(
+        prog="buddy-notify",
+        description="Send a notification to minivaldo. With `-- <command>`, run it and notify when it ends.",
+    )
+    p.add_argument("title", nargs="?", help="notification title (required unless running a command)")
+    p.add_argument("text", nargs="?", default="", help="optional detail line")
+    p.add_argument("-l", "--level", choices=("info", "ok", "error"), default=None,
+                   help="info (default), ok or error; with a command it follows the exit code")
+    p.add_argument("-t", "--title", dest="title_opt", help="title for command mode")
+    p.add_argument("-s", "--silent", action="store_true", help="no chime on minivaldo")
+    p.add_argument("--source", default=socket.gethostname().split(".")[0],
+                   help="who sends it (default: this machine's hostname)")
+    p.add_argument("--url", default=os.environ.get("BUDDY_NOTIFY_URL") or DEFAULT_URL)
+    args = p.parse_args(argv)
+
+    token = load_token()
+    if not token:
+        sys.stderr.write(f"buddy-notify: no token (set BUDDY_NOTIFY_TOKEN or create {DEFAULT_TOKEN_FILE})\n")
+        return 2 if not command else subprocess.call(command)
+
+    if command:
+        label = args.title_opt or args.title or " ".join(shlex.quote(c) for c in command)
+        t0 = time.monotonic()
+        try:
+            code = subprocess.call(command)
+        except OSError as exc:
+            sys.stderr.write(f"buddy-notify: {exc}\n")
+            code = 127
+        except KeyboardInterrupt:
+            code = 130
+        took = fmt_duration(time.monotonic() - t0)
+        if code == 0:
+            title, level, detail = f"{label}: listo", args.level or "ok", f"Termino en {took}"
+        else:
+            title, level, detail = f"{label}: fallo", args.level or "error", f"Salio con codigo {code} tras {took}"
+        text = args.text or detail
+        here = os.path.basename(os.getcwd()) or os.getcwd()
+        send(title, f"{text} en {here}", level, args.source, args.silent, args.url, token)
+        return code
+
+    if not args.title:
+        p.error("a title is required")
+    ok = send(args.title, args.text, args.level or "info", args.source, args.silent, args.url, token)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

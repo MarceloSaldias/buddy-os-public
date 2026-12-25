@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 442 128" fill="none" role="img" aria-label="BuddyOS">
+  <title>BuddyOS</title>
+  <!-- Icon -->
+  <rect x="9" y="19" width="98" height="98" rx="23" fill="#000000" stroke="#2E2B25" stroke-width="4"/>
+  <g transform="rotate(-7 58 68)">
+    <path d="M25 68.5 A11.5 11.5 0 0 1 36.5 57 H43.5 A11.5 11.5 0 0 1 55 68.5 V74.2 C55 76.3 52.4 77 50.5 75.3 A17.5 17.5 0 0 0 29.5 75.3 C27.6 77 25 76.3 25 74.2 Z" fill="#F4F0E6"/>
+    <path d="M61 68.5 A11.5 11.5 0 0 1 72.5 57 H79.5 A11.5 11.5 0 0 1 91 68.5 V74.2 C91 76.3 88.4 77 86.5 75.3 A17.5 17.5 0 0 0 65.5 75.3 C63.6 77 61 76.3 61 74.2 Z" fill="#F4F0E6"/>
+    <ellipse cx="30" cy="87.5" rx="5.2" ry="3.2" fill="#E09668" fill-opacity="0.9"/>
+    <ellipse cx="86" cy="87.5" rx="5.2" ry="3.2" fill="#E09668" fill-opacity="0.9"/>
+  </g>
+  <line x1="99" y1="15" x2="105" y2="5" stroke="#E09668" stroke-width="4.5" stroke-linecap="round"/>
+  <line x1="109" y1="22" x2="120" y2="14" stroke="#98C7B3" stroke-width="4.5" stroke-linecap="round"/>
+  <line x1="113" y1="34" x2="123" y2="31" stroke="#E09668" stroke-width="4.5" stroke-linecap="round"/>
+  <!-- Wordmark -->
+  <text x="142" y="87" font-family="'Montserrat', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="60" letter-spacing="-1.6">
+    <tspan font-weight="800" fill="#F4F0E6">Buddy</tspan><tspan font-weight="500" fill="#E09668">OS</tspan>
+  </text>
+</svg>

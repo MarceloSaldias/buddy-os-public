@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bicho · Pruebas de mirada</title>
+<style>
+:root{color-scheme:dark;font-family:var(--font-sans,system-ui);color:var(--foreground,#edeae4)}body{margin:8px}h1{font-family:Georgia,serif;font-weight:500;font-size:clamp(2rem,5vw,3.3rem);letter-spacing:-.045em;margin:.15em 0}p{line-height:1.45;margin:.4em 0 .9em}nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:20px}button{font:inherit;color:inherit;cursor:pointer}nav button{padding:8px 14px;background:var(--secondary,#272727);border:1px solid var(--border,#555);border-radius:24px}button[aria-pressed=true]{color:#151516;background:#ece7dc}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(246px,100%),1fr));gap:18px}article h2{font-size:1.1rem;margin:9px 0 3px}article p{font-size:.92rem;color:var(--muted-foreground,#bab7ae);margin:0}.face{display:block;padding:0;overflow:hidden;width:100%;background:black;border:1px solid #353535;border-radius:15%;aspect-ratio:1;touch-action:manipulation}canvas{display:block;width:100%;height:auto}button:focus-visible{outline:3px solid #8cd4e9;outline-offset:2px}
+</style>
+<h1>Las miradas de Bicho</h1><p>Toca un punto de la cara para que Bicho te siga con los ojos. Prueba el mismo gesto en las seis caras.</p>
+<nav aria-label="Movimiento"><button data-act="hello">Saludar</button><button data-act="sleep">Dar sueño</button><button data-act="wake">Despertar</button><button id="pause" aria-pressed="false">Pausar</button></nav><main></main>
+<script>
+const models=[
+ {name:'Almendra',note:'Se fija primero en ti y después entorna los ojos. Iris de miel y párpados suaves.',kind:'iris',w:73,h:84,tilt:.15,color:'#bd7939',light:'#ffdc87',tone:'#fff0d8',tempo:1},
+ {name:'Mochi',note:'Dos motitas de leche. Al saludarte se arquean hasta casi desaparecer en una sonrisa.',kind:'bean',w:36,h:52,tilt:-.13,color:'#eddfc9',light:'#fff5dc',tempo:1.17},
+ {name:'Abisal',note:'Te observa despacio. Dos anillos turquesa flotan en el negro y se dilatan al despertar.',kind:'ring',w:62,h:72,tilt:.02,color:'#238799',light:'#9bf9ec',tempo:.72},
+ {name:'Chispa',note:'Un ojo se adelanta al otro. Cambia de foco con un pequeño rebote y te devuelve un guiño.',kind:'spark',w:61,h:69,tilt:.23,color:'#9673d7',light:'#e6d4ff',tone:'#e9e0fa',tempo:1.35},
+ {name:'Luna',note:'Mira por debajo de párpados pesados. Su parpadeo lento termina en dos medias lunas color durazno.',kind:'moon',w:72,h:44,tilt:-.06,color:'#ed9b8a',light:'#ffdcc7',tempo:.65},
+ {name:'Botón',note:'Ojos de vidrio verde con una pequeña semilla negra. Se acerca con la mirada cuando lo tocas.',kind:'seed',w:49,h:64,tilt:-.07,color:'#61a883',light:'#daf8b0',tempo:.91}
+];
+const motion=matchMedia('(prefers-reduced-motion: reduce)');
+let paused=motion.matches,time=0,last=0,action='',start=-100;
+const pause=document.querySelector('#pause');
+function label(){pause.textContent=paused?'Reanudar':'Pausar';pause.setAttribute('aria-pressed',String(paused))}
+label();
+function pulse(t,center,width){return Math.exp(-((t-center)**2)/(width*width))}
+function ease(x){x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)}
+const observer=new IntersectionObserver(entries=>entries.forEach(e=>{e.target.model.visible=e.isIntersecting}));
+const faces=models.map((m,i)=>{
+ const card=document.createElement('article');card.innerHTML='<button class="face"><canvas width="480" height="480"></canvas></button><h2></h2><p></p>';
+ card.querySelector('h2').textContent=m.name;card.querySelector('p').textContent=m.note;
+ const btn=card.firstChild;btn.setAttribute('aria-label','Llamar la atención de '+m.name);document.querySelector('main').append(card);
+ Object.assign(m,{ctx:btn.firstChild.getContext('2d'),visible:true,index:i,tap:-100,tx:0,ty:0});btn.model=m;observer.observe(btn);
+ btn.onclick=e=>{const r=btn.getBoundingClientRect();m.tx=e.detail?(e.clientX-r.left)/r.width*2-1:0;m.ty=e.detail?(e.clientY-r.top)/r.height*2-1:-.5;m.tap=time;draw(m)};
+ return m
+});
+function draw(m){
+ const c=m.ctx,t=time*m.tempo+m.index*.67,dt=time-start,local=time-m.tap;
+ const phase=t%6.7,drift=ease((phase-.9)/.34)-ease((phase-2.6)/.43),left=ease((phase-4.4)/.48)-ease((phase-5.4)/.4);
+ const follow=(paused?1:ease(local/.16))*(1-ease((local-1.45)/.52));
+ let gx=(drift*.55-left*.45)*(1-follow)+m.tx*follow,gy=(drift*-.25+left*.19)*(1-follow)+m.ty*follow;
+ const blend=(paused?1:ease(dt/.4))*(1-ease((dt-2.1)/.65));
+ const hello=action==='hello'?blend:0,sleep=action==='sleep'?blend:0,wake=action==='wake'?blend:0;
+ c.clearRect(0,0,480,480);
+ for(const s of [-1,1]){
+ const delay=m.kind==='spark'&&s===1?.13:0;
+ const blink=pulse(phase,3.65+delay,m.kind==='moon'?.23:.105);
+ const wink=m.kind==='spark'&&s===1&&hello?pulse(dt,.79,.21):0;
+ let open=Math.max(.035,(1-blink)*(1-.91*sleep)*(1-wink)*(1+ .13*wake));
+ const smile=hello*(m.kind==='bean'?.92:.37),w=m.w*(m.kind==='spark'&&s===1?.83:1),h=m.h;
+ c.save();c.translate(240+s*(m.kind==='bean'?75:84)+gx*(m.kind==='iris'?3:10),239+gy*6-hello*5+(m.kind==='spark'?s*5:0));c.rotate(s*m.tilt);
+ c.scale(1+.07*(1-open),open);
+ // El contorno superior y el párpado inferior comparten las comisuras.
+ c.beginPath();c.moveTo(-w,0);c.bezierCurveTo(-w,-h*1.32,w,-h*1.32,w,0);
+ c.bezierCurveTo(w,h*(1.32-2.25*smile),-w,h*(1.32-2.25*smile),-w,0);c.closePath();
+ const wash=c.createLinearGradient(0,-h,0,h);wash.addColorStop(0,m.tone||m.light);wash.addColorStop(1,m.tone?'#c6b9aa':m.color);
+ if(m.kind!=='ring'){c.fillStyle=wash;c.fill()}c.clip();
+ const x=gx*w*.31-s*4,y=gy*h*.22-h*.05;
+ const oval=(px,py,rx,ry,color)=>{c.beginPath();c.ellipse(px,py,rx,ry,0,0,Math.PI*2);c.fillStyle=color;c.fill()};
+ if(m.kind==='ring'){
+ const grad=c.createRadialGradient(x,y,10,x,y,w);grad.addColorStop(0,'#000');grad.addColorStop(.68,'#04171b');grad.addColorStop(.83,m.color);grad.addColorStop(.91,m.light);grad.addColorStop(1,'#072e39');oval(x,y,w*(.89+.07*wake),h*.91,grad);oval(x-w*.4,y-h*.54,6,4,'#dcfffb');
+ }else if(['iris','spark','seed'].includes(m.kind)){
+ const r=(m.kind==='seed'?.46:.81)*w;const g=c.createLinearGradient(x,y-r,x,y+r);g.addColorStop(0,'#19141a');g.addColorStop(.55,m.color);g.addColorStop(1,m.light);
+ oval(x,y,r,r*1.09,g);oval(x,y+1,r*(.64+.09*follow),r*.77,'#0f1014');oval(x-r*.26,y-r*.44,r*.21,r*.19,'#fffaf0');oval(x+r*.35,y+r*.25,r*.074,r*.074,m.light)
+ }else if(m.kind==='moon'){
+ c.fillStyle='#000';c.beginPath();c.moveTo(-w-2,-h-2);c.lineTo(w+2,-h-2);c.lineTo(w+2,-h*.11);c.quadraticCurveTo(0,-h*(.98+.25*wake),-w-2,-h*.04);c.fill();
+ oval(x,y+h*.15,w*.22,h*.51,'#382128')
+ }
+ c.restore()
+ }
+}
+pause.onclick=()=>{paused=!paused;label();last=0};
+document.querySelectorAll('[data-act]').forEach(btn=>btn.onclick=()=>{action=btn.dataset.act;start=time;faces.forEach(draw)});
+function frame(now){if(last&&!paused&&!document.hidden)time+=Math.min(.06,(now-last)/1000);last=now;if(!paused)faces.forEach(m=>{if(m.visible)draw(m)});requestAnimationFrame(frame)}
+faces.forEach(draw);requestAnimationFrame(frame)
+</script></html>

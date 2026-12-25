@@ -1,0 +1,68 @@
+<style>
+#mochi-study{font-family:var(--font-sans,system-ui);color:var(--foreground,inherit)}
+#mochi-study nav{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem}
+#mochi-study nav button{font:inherit;padding:.4em .85em;border-radius:2em;border:1px solid var(--border,#777);color:inherit;background:transparent}
+#mochi-study .faces{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.25rem .85rem}
+#mochi-study figure{margin:0}
+#mochi-study .panel{appearance:none;display:block;width:100%;aspect-ratio:1;padding:0;border:1px solid #424242;border-radius:15%;overflow:hidden;background:#000}
+#mochi-study canvas{display:block;width:100%;height:auto}
+#mochi-study figcaption{margin-top:.4rem}#mochi-study small{display:block;color:var(--muted-foreground,inherit)}
+@media(max-width:620px){#mochi-study .faces{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<div id="mochi-study" lang="es">
+<nav aria-label="Probar gestos en todas las caras"><button class="btn" data-action="hello">Saludar</button><button class="btn" data-action="nap">Dar sueño</button><button class="btn" data-action="pause">Pausar</button></nav>
+<div class="faces"></div></div>
+<script>
+(()=>{
+ const root=document.getElementById('mochi-study');
+ const models=[
+ {name:'Original',detail:'Óvalos suaves · mirada tranquila',w:36,h:52,gap:75,tilt:-.13},
+ {name:'Arroz',detail:'Dos granitos · doble parpadeo',w:23,h:35,gap:54,tilt:.28},
+ {name:'Nube',detail:'Ancho y blandito · sonrisa larga',w:52,h:39,gap:78,tilt:-.08},
+ {name:'Brote',detail:'Puntas hacia dentro · saludo con rebote',w:29,h:63,gap:63,tilt:-.29},
+ {name:'Pícaro',detail:'Un ojo en alto · guiño al saludar',w:37,h:46,gap:78,tilt:.10},
+ {name:'Siesta',detail:'Medias lunas · despertar lento',w:49,h:29,gap:74,tilt:-.06}
+ ];
+ let time=0,last=0,id=0,paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ let action='',started=-10;
+ const ease=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)};
+ const bell=(t,mid,width)=>Math.exp(-(((t-mid)/width)**2));
+ const envelope=(t,hold)=>ease(t/.22)*(1-ease((t-hold)/.55));
+ function draw(m){
+  const c=m.ctx,t=time,dt=t-started,age=t-m.touch,phase=t%6.5;
+  const reacting=paused && dt===0?1:envelope(dt,m.name==='Nube'?1.7:1.15);
+  const hello=action==='hello'?reacting:0,nap=action==='nap'?reacting:0;
+  const follow=paused && age===0?1:envelope(age,1.2);
+  const glance=(ease((phase-.9)/.26)-ease((phase-2.4)/.45))*(1-follow);
+  c.clearRect(0,0,480,480);
+  for(const side of [-1,1]){
+   const imp=m.name==='Pícaro'&&side===1;
+   const blink=Math.max(bell(phase,4,m.name==='Siesta'?.29:.105),m.name==='Arroz'?bell(phase,4.34,.10):0);
+   const open=Math.max(.05,(1-blink)*(1-.9*nap)*(1-(imp?.95:0)*hello));
+   const x=240+side*m.gap+glance*12+m.dx*30*follow;
+   const y=240+m.dy*23*follow-glance*4-(imp?13:0)-(m.name==='Brote'?14*bell(dt,.33,.14)*hello:0);
+   c.save();c.translate(x,y);c.rotate(side*m.tilt);c.scale(1+.08*(1-open),open);
+   const w=m.w*(imp?.8:1),h=m.h,curve=m.name==='Siesta'?.6:0;
+   const smile=Math.max(curve,hello*(m.name==='Nube'?1:.85));
+   const upper=m.name==='Brote'?.57:1;
+   const g=c.createLinearGradient(0,-h,0,h);g.addColorStop(0,'#fff5dc');g.addColorStop(1,'#eddfc9');c.fillStyle=g;
+   c.beginPath();c.moveTo(-w,0);c.bezierCurveTo(-w,-h*upper*1.32,w,-h*1.32,w,0);
+   c.bezierCurveTo(w,h*(1.32-2.5*smile),-w,h*(1.32-2.5*smile),-w,0);c.closePath();c.fill();c.restore()
+  }
+ }
+ for(const m of models){
+  const f=document.createElement('figure');
+  f.innerHTML='<button class="panel"><canvas width="480" height="480"></canvas></button><figcaption><strong></strong><small></small></figcaption>';
+  f.querySelector('strong').textContent=m.name;f.querySelector('small').textContent=m.detail;
+  const b=f.querySelector('button');b.setAttribute('aria-label','Llamar a Mochi '+m.name);
+  Object.assign(m,{ctx:b.firstChild.getContext('2d'),dx:0,dy:0,touch:-10});
+  b.onclick=e=>{const r=b.getBoundingClientRect();m.dx=e.detail?(e.clientX-r.left)/r.width*2-1:0;m.dy=e.detail?(e.clientY-r.top)/r.height*2-1:-.7;m.touch=time;draw(m)};
+  root.querySelector('.faces').append(f);draw(m)
+ }
+ function frame(now){time+=last?Math.min(.05,(now-last)/1000):0;last=now;models.forEach(draw);id=requestAnimationFrame(frame)}
+ function sync(){cancelAnimationFrame(id);last=0;if(!paused&&!document.hidden)id=requestAnimationFrame(frame);
+ root.querySelector('[data-action=pause]').textContent=paused?'Reanudar':'Pausar'}
+ root.querySelector('nav').onclick=e=>{const a=e.target.dataset.action;if(!a)return;if(a==='pause'){paused=!paused;sync()}else{action=a;started=time;models.forEach(draw)}};
+ document.addEventListener('visibilitychange',sync);sync()
+})();
+</script>

@@ -1,0 +1,12 @@
+# BuddyOS Profile: companion (desk companion, Wi-Fi only, no Tailscale/T3)
+CONFIG_BUDDY_DEVICE_NAME="Companion"
+CONFIG_BUDDY_AP_SSID="Companion-Setup"
+CONFIG_BUDDY_OTA_DEFAULT_URL="https://buddy.example.com/ota/companion/manifest.json"
+
+CONFIG_BUDDY_PLUGIN_TAILSCALE=n
+CONFIG_BUDDY_PLUGIN_T3=n
+CONFIG_BUDDY_PLUGIN_MESSAGES=y
+CONFIG_BUDDY_MSG_DEFAULT_URL="https://buddy.example.com"
+CONFIG_BUDDY_PLUGIN_TUTORIAL=y
+CONFIG_BUDDY_OTA_REMOTE=y
+CONFIG_BUDDY_DESK_COMPANION=y
